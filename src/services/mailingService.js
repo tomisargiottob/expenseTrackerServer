@@ -74,6 +74,22 @@ class MailService{
         this.sendMail(bufferResponse, invoice,cuit)
     }
 
+    async sendCustomerData({ to, storeName, customer, invoices }) {
+        const lines = invoices.map((invoice) =>
+            `- ${invoice.invoiceType.replaceAll('_', ' ')} N° ${invoice.number}, del ${convertDateToDDMMAAAASeparated(invoice.date)}, a nombre de ${invoice.destinatary}, documento ${invoice.destinataryDocument}`)
+        await this.transporter.sendMail({
+            from: this.mail,
+            to,
+            subject: `Un cliente de ${storeName} pidió sus datos`,
+            text: [
+                `${customer?.email || 'Un cliente'} pidió a través de Tiendanube los datos que tenés sobre él. Tenés que responderle vos.`,
+                lines.length
+                    ? `En Facturama guardamos estos comprobantes con sus datos:\n${lines.join('\n')}`
+                    : 'En Facturama no guardamos datos de este cliente.',
+            ].join('\n\n'),
+        })
+    }
+
     sendMail(fileName, invoice, cuit) {
         let mailOptions = {
             from: this.mail,

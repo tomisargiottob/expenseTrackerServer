@@ -77,8 +77,20 @@ const invoiceSchema = new mongoose.Schema({
     },
     version: {
         type: String
-    }
+    },
+    // Venta de Tiendanube de la que salió la factura
+    tiendanubeOrder: {
+        type: new mongoose.Schema({ storeId: String, orderId: String, number: Number }, { _id: false }),
+        required: false,
+    },
+    // Impide facturar dos veces la misma venta. Se quita si AFIP rechaza la factura
+    saleKey: {
+        type: String,
+        index: { unique: true, sparse: true },
+    },
 }, {timestamps: true})
+
+invoiceSchema.index({'tiendanubeOrder.orderId': 1}, {sparse: true})
 
 const invoiceModel = mongoose.model('Invoices' , invoiceSchema)
 

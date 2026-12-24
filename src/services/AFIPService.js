@@ -11,6 +11,7 @@ import { convertDateToAAAAMMDD, parseStringResponse, toArgentineDay } from '../u
 import { resolveVatCondition } from '../utils/vatCondition';
 import cuitModel from '../models/invoicer/Cuit';
 import invoiceModel from '../models/invoicer/Invoice';
+import tiendanubeStoreModel from '../models/invoicer/TiendanubeStore';
 import BalanceService from './balanceService';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -61,6 +62,29 @@ const vatCodes = {
   27: 6,
   5: 8,
   2.5: 9
+}
+
+// Error 602 de AFIP: el comprobante consultado no existe
+const NOT_FOUND_CODE = 602
+// Antes de este tiempo AFIP todavía puede estar procesando la factura
+const VERIFICATION_DELAY = 2 * 60 * 1000
+
+const getAuth = (authorization, cuit) => ({
+  Token: authorization.token,
+  Sign: authorization.sign,
+  Cuit: cuit.cuit.replaceAll('-',''),
+})
+
+// La venta de la que sale la factura. Una nota de crédito no ocupa la venta
+async function getSaleData({tiendanubeOrder, invoiceType}, cuitId) {
+  if(!tiendanubeOrder || creditTypes.includes(invoiceType)) return {}
+  const storeId = String(tiendanubeOrder.storeId)
+  const orderId = String(tiendanubeOrder.orderId)
+  const store = await tiendanubeStoreModel.findOne({storeId, cuit: cuitId})
+  if(!store) {
+    throw new errors.NotFoundError('La tienda no está conectada a este CUIT')
+  }
+  return {tiendanubeOrder: {storeId, orderId, number: tiendanubeOrder.number}, saleKey: `${storeId}:${orderId}`}
 }
 
 const DEBUG = false
@@ -191,12 +215,13 @@ class AFIPService {
           throw new errors.NotFoundError('Cuit no registrado para el usuario')
         }
         const destinataryVatCondition = resolveVatCondition(data)
+        const sale = await getSaleData(data, cuitId)
         const authorization = await this.getCuitToken(cuitId, organization)
         data.number = parseInt(data.number)
         data.date = toArgentineDay(data.date)
         data.startDate = toArgentineDay(data.startDate)
         data.endDate = toArgentineDay(data.endDate)
-        const invoice = await invoiceModel.create({...data, destinataryVatCondition, cuit: cuitId})
+        const invoice = await this.saveInvoice({...data, tiendanubeOrder: undefined, saleKey: undefined, ...sale, destinataryVatCondition, cuit: cuitId})
         const {totalAmount, totalIva, vats, notTaxedAmount, excentAmount } = this.getVatTypes(data.items,cuit)
         const parsedData = {
           'CantReg' 		: 1,
@@ -208,7 +233,7 @@ class AFIPService {
           'CbteDesde' 	: data.number, // Numero de comprobante o numero del primer comprobante en caso de ser mas de uno
           'CbteHasta' 	: data.number, // Numero de comprobante o numero del ultimo comprobante en caso de ser mas de uno
           'CbteFch' 		: convertDateToAAAAMMDD(data.date), // (Opcional) Fecha del comprobante (yyyymmdd) o fecha actual si es nulo
-          'ImpTotal' 		: totalAmount + totalIva + notTaxedAmount + excentAmount, // Importe total del comprobante
+          'ImpTotal' 		: roundDecimals(totalAmount + totalIva + notTaxedAmount + excentAmount), // Importe total del comprobante
           'ImpTotConc' 	: notTaxedAmount, //importe no gravado
           'ImpNeto' 		: data.invoiceType === 'C' || data.invoiceType === 'NOTA_CREDITO_C' ? totalAmount + totalIva : totalAmount, // Importe neto gravado
           'ImpOpEx' 		: excentAmount, // importe exento
@@ -277,7 +302,7 @@ class AFIPService {
           const afipErrors = getAFIPErrors(response)
           const observations = response?.FeDetResp?.FECAEDetResponse?.[0]?.Observaciones?.Obs?.map((obs)=>  parseStringResponse(obs.Msg)) || []
           const errorReason = [afipErrors, ...observations].filter(Boolean).join(', ') || 'AFIP rechazó la factura sin indicar el motivo'
-          await invoiceModel.updateOne({_id: invoice._id}, {status: 'REJECTED', reason: errorReason })
+          await invoiceModel.updateOne({_id: invoice._id}, {status: 'REJECTED', reason: errorReason, ...(sale.saleKey ? {$unset: {saleKey: 1}} : {}) })
           throw new Error(errorReason)
         }
         await invoiceModel.updateOne({_id: invoice._id},{status: 'PROCESSED', cae: result.FECAESolicitarResult?.FeDetResp?.FECAEDetResponse[0]?.CAE, caeExpirationDate: result.FECAESolicitarResult?.FeDetResp?.FECAEDetResponse[0]?.CAEFchVto})
@@ -289,6 +314,63 @@ class AFIPService {
       }
     }
     
+    async saveInvoice(invoiceData) {
+      try {
+        return await invoiceModel.create(invoiceData)
+      } catch (err) {
+        if(err.code === 11000) {
+          throw new errors.ValidationError('Esta venta ya tiene una factura')
+        }
+        throw err
+      }
+    }
+
+    // Una factura queda pendiente si se corta la conexión antes de recibir la respuesta. AFIP pudo haberla emitido o no
+    async verifyInvoice(cuitId, organization, invoiceId) {
+      const cuit = await cuitModel.findOne({organization, _id: cuitId})
+      if(!cuit) {
+        throw new errors.NotFoundError('Cuit no registrado para el usuario')
+      }
+      const invoice = await invoiceModel.findOne({_id: invoiceId, cuit: cuitId})
+      if(!invoice) {
+        throw new errors.NotFoundError('Factura no encontrada')
+      }
+      if(invoice.status !== 'PENDING') return invoice.status
+      if(Date.now() - new Date(invoice.createdAt).getTime() < VERIFICATION_DELAY) {
+        throw new errors.ValidationError('AFIP todavía puede estar procesando la factura. Esperá dos minutos y volvé a verificar')
+      }
+
+      const authorization = await this.getCuitToken(cuitId, organization)
+      await this.connectClient()
+      const [ result ] = await this.soapClient['FECompConsultarAsync']({
+        Auth: getAuth(authorization, cuit),
+        FeCompConsReq: {CbteTipo: invoiceTypes[invoice.invoiceType], CbteNro: invoice.number, PtoVta: cuit.salePoint},
+      });
+      const response = result.FECompConsultarResult
+      const found = response?.ResultGet
+      const notFound = [].concat(response?.Errors?.Err || []).some((err) => Number(err.Code) === NOT_FOUND_CODE)
+      // Sin una respuesta clara no se libera la venta: se podría facturar dos veces
+      if(!found && !notFound) {
+        throw new Error(getAFIPErrors(response) || 'AFIP no respondió la consulta. Volvé a intentarlo')
+      }
+
+      const {totalAmount, totalIva, notTaxedAmount, excentAmount} = this.getVatTypes(invoice.items, cuit)
+      const total = roundDecimals(totalAmount + totalIva + notTaxedAmount + excentAmount)
+      // Con ese número pudo haberse emitido otra factura
+      const isSameInvoice = found && roundDecimals(found.ImpTotal) === total
+        && Number(found.DocNro) === parseInt(invoice.destinataryDocument)
+      const update = isSameInvoice
+        ? {status: 'PROCESSED', cae: found.CodAutorizacion, caeExpirationDate: found.FchVto}
+        : {status: 'REJECTED', reason: 'AFIP no recibió la factura', $unset: {saleKey: 1}}
+      const { modifiedCount } = await invoiceModel.updateOne({_id: invoice._id, status: 'PENDING'}, update)
+      // Si otra verificación se adelantó, el balance ya está registrado
+      if(modifiedCount && isSameInvoice) {
+        const amount = totalAmount + totalIva
+        await BalanceService.create({date: invoice.date, amount: creditTypes.includes(invoice.invoiceType) ? -amount : amount, cuit: cuitId})
+      }
+      return update.status
+    }
+
     async connectClient() {
       if(!this.soapClient) {
         let soapClientOptions = { 

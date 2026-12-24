@@ -3,6 +3,7 @@ import errors from 'common-errors'
 import InvoiceService from "../../services/invoiceService"
 import CuitService from "../../services/cuitService";
 import MailService from "../../services/mailingService";
+import { getMessage } from "./tiendanube";
 
 const afipService = new AFIPService()
 const mailService = new MailService()
@@ -20,7 +21,7 @@ class InvoiceController{
             res.status(200).json({message: 'Factura creada con exito'})
         } catch (err) {
             if(err instanceof errors.NotFoundError) {
-                return res.status(404).json({message: err.message })
+                return res.status(404).json({message: getMessage(err)})
             }
             res.status(400).json({message: err.message, reason: err.message})
         }
@@ -38,6 +39,15 @@ class InvoiceController{
                 return res.status(404).json({message: err.message })
             }
             res.status(500).json({message: 'No se han podido registrar las facturas'})
+        }
+    }
+    static async verifyInvoice(req, res) {
+        try {
+            const {id, invoiceId} = req.params
+            const status = await afipService.verifyInvoice(id, res.locals.user.organization, invoiceId)
+            res.status(200).json({status})
+        } catch (err) {
+            res.status(err instanceof errors.NotFoundError ? 404 : 400).json({message: getMessage(err)})
         }
     }
     static async getInvoices(req, res) {
