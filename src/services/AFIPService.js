@@ -7,7 +7,7 @@ import errors from 'common-errors'
 
 import { fileURLToPath } from 'url';
 import { creditTypes, invoiceTypes } from '../constants/AFIP';
-import { convertDateToAAAAMMDD, parseStringResponse } from '../utils/dates';
+import { convertDateToAAAAMMDD, parseStringResponse, toArgentineDay } from '../utils/dates';
 import { resolveVatCondition } from '../utils/vatCondition';
 import cuitModel from '../models/invoicer/Cuit';
 import invoiceModel from '../models/invoicer/Invoice';
@@ -193,6 +193,9 @@ class AFIPService {
         const destinataryVatCondition = resolveVatCondition(data)
         const authorization = await this.getCuitToken(cuitId, organization)
         data.number = parseInt(data.number)
+        data.date = toArgentineDay(data.date)
+        data.startDate = toArgentineDay(data.startDate)
+        data.endDate = toArgentineDay(data.endDate)
         const invoice = await invoiceModel.create({...data, destinataryVatCondition, cuit: cuitId})
         const {totalAmount, totalIva, vats, notTaxedAmount, excentAmount } = this.getVatTypes(data.items,cuit)
         const parsedData = {

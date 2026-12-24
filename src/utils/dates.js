@@ -1,11 +1,27 @@
+// Todas las fechas de facturas son días de Argentina guardados como medianoche UTC.
+// Una fecha a medianoche UTC ya es un día elegido; con hora es un instante, y vale el día que era en Argentina.
+export function toArgentineDay(dateToConvert) {
+  const date = new Date(dateToConvert);
+  if (!dateToConvert || Number.isNaN(date.getTime()) || date.getTime() % 86400000 === 0) return dateToConvert;
+  // El formato sueco es yyyy-MM-dd
+  return new Date(date.toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' }));
+}
+
 export function convertDateToAAAAMMDD(dateToConvert) {
     const date = new Date(dateToConvert);
-    const anio = date.getFullYear();
-    const mes = (date.getMonth() + 1).toString().padStart(2, '0');
-    const dia = date.getDate().toString().padStart(2, '0');
+    const anio = date.getUTCFullYear();
+    const mes = (date.getUTCMonth() + 1).toString().padStart(2, '0');
+    const dia = date.getUTCDate().toString().padStart(2, '0');
     return `${anio}${mes}${dia}`;
   }
 
+
+export function convertDateToDDMMAAAASeparated(dateToConvert) {
+  const date = new Date(dateToConvert);
+  const dia = date.getUTCDate().toString().padStart(2, '0');
+  const mes = (date.getUTCMonth() + 1).toString().padStart(2, '0');
+  return `${dia}/${mes}/${date.getUTCFullYear()}`;
+}
 
 export function parseStringResponse(inputText){
   let text = inputText.replace(/Ã¡/g, 'á')

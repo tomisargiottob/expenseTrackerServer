@@ -2,6 +2,7 @@ import nodemailer from 'nodemailer'
 import pdf from 'pdf-creator-node'
 import fs from 'fs'
 import { invoiceTypes } from '../constants/AFIP';
+import { convertDateToDDMMAAAASeparated } from '../utils/dates';
 import { dirname, resolve } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -24,21 +25,10 @@ class MailService{
     async createInvoicePDF(invoice, cuit) {
         const filePath = resolve(__dirname, './mailTemplate/invoice.html');
         const html = fs.readFileSync(filePath, "utf8"); 
-        const perfact = new Date(
-            invoice.date.getFullYear(),
-            invoice.date.getMonth(),
-            invoice.date.getDate() + 1
-          );
-          const perdesDate = new Date(
-            invoice.date.getFullYear(),
-            invoice.date.getMonth(),
-            1
-          );
-          const perhasDate = new Date(
-            invoice.date.getFullYear(),
-            invoice.date.getMonth() + 1,
-            -1
-          );
+        const year = invoice.date.getUTCFullYear();
+        const month = invoice.date.getUTCMonth();
+        const firstDayOfMonth = new Date(Date.UTC(year, month, 1));
+        const lastDayOfMonth = new Date(Date.UTC(year, month + 1, 0));
         const document = {
             html: html,
             data: {
@@ -52,13 +42,13 @@ class MailService{
                     : 'NOTA CREDITO',
                 fullname: cuit.fullname,
                 address: cuit.address,
-                initAct: new Date(cuit.initAct).toLocaleDateString(),
+                initAct: convertDateToDDMMAAAASeparated(cuit.initAct),
                 salePoint: cuit.salePoint,
                 number: invoice.number.toString().padStart(8, '0'),
-                date: perfact.toLocaleDateString(),
+                date: convertDateToDDMMAAAASeparated(invoice.date),
                 cuit: cuit.cuit,
-                perdes: perdesDate.toLocaleDateString(),
-                perhas: perhasDate.toLocaleDateString(),
+                perdes: convertDateToDDMMAAAASeparated(firstDayOfMonth),
+                perhas: convertDateToDDMMAAAASeparated(lastDayOfMonth),
                 destinataryDocument: invoice.destinataryDocument,
                 destinatary: invoice.destinatary,
                 description: invoice.description,
@@ -89,7 +79,7 @@ class MailService{
             from: this.mail,
             to: invoice.mailTo,
             subject: `Factura de ${cuit.fullname}`,
-            text: `Se envia adjunta la factura emitida el día ${invoice.date} emitida a ${invoice.destinatary}`,
+            text: `Se envía adjunta la factura del día ${convertDateToDDMMAAAASeparated(invoice.date)} emitida a ${invoice.destinatary}`,
             attachments: [
                 {
                     filename: 'Factura.pdf',

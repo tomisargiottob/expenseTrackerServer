@@ -100,6 +100,37 @@ test('sends an unidentified final consumer as document type 99 and number 0', as
     assert.match(requestXml, /CondicionIVAReceptorId>5</)
 })
 
+// Medianoche UTC es un día elegido en el calendario; con hora, vale el día que era en Argentina
+for (const timezone of ['UTC', 'America/Argentina/Buenos_Aires']) {
+    test(`uses the Argentine day with the server in ${timezone}`, async () => {
+        const originalTimezone = process.env.TZ
+        process.env.TZ = timezone
+        try {
+            for (const [date, day] of [
+                ['2026-12-24T00:00:00.000Z', '24'],
+                ['2026-12-24T18:00:00.000Z', '24'],
+                ['2026-12-25T01:00:00.000Z', '24'],
+                ['2026-12-25T03:00:00.000Z', '25'],
+            ]) {
+                await createService().createAFIPInvoice('cuit', 'org', invoiceData({ date }))
+                for (const tag of ['CbteFch', 'FchServDesde', 'FchServHasta', 'FchVtoPago']) {
+                    assert.match(requestXml, new RegExp(`${tag}>202612${day}<`))
+                }
+                assert.equal(new Date(created[0].date).toISOString(), `2026-12-${day}T00:00:00.000Z`)
+            }
+            await createService().createAFIPInvoice('cuit', 'org', invoiceData({
+                startDate: '2026-12-01T00:00:00.000Z',
+                endDate: '2026-12-31T00:00:00.000Z',
+            }))
+            assert.match(requestXml, /FchServDesde>20261201</)
+            assert.match(requestXml, /FchServHasta>20261231</)
+        } finally {
+            if (originalTimezone === undefined) delete process.env.TZ
+            else process.env.TZ = originalTimezone
+        }
+    })
+}
+
 test('does not save or send an invoice without the VAT condition', async () => {
     await assert.rejects(
         createService().createAFIPInvoice('cuit', 'org', invoiceData({ destinataryVatCondition: undefined })),
