@@ -20,7 +20,7 @@ class CuitService {
     static async create(cuitData) {
         const existentCuit = await Cuit.find({organization: cuitData.organization, cuit: cuitData.cuit})
         if(existentCuit.length) {
-            throw new errors.AlreadyInUseError('Cuit already exists')
+            throw new errors.AlreadyInUseError('El cuit ya existe')
         }
         await Cuit.create(cuitData)
     }

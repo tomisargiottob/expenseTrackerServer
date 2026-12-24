@@ -23,7 +23,7 @@ class AFIPController{
       const {id, organizationId} = req.params;
       const {invoiceType} = req.query;
       if(!invoiceType || !invoiceTypes[invoiceType.toUpperCase()]) {
-        throw new errors.ValidationError('Please indicate a valid Invoice type')
+        throw new errors.ValidationError('Indicá un tipo de factura válido')
       }
       const nextInvoiceNumber = await afipService.getNextInvoiceNumber(id, organizationId, invoiceType)
       res.status(200).json({nextInvoiceNumber})

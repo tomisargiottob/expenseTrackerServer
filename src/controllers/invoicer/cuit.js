@@ -35,13 +35,13 @@ class CuitController {
                 staticVat,
                 vat,
             })
-            return res.status(200).json({message: 'Cuit successfully added'})
+            return res.status(200).json({message: 'Cuit agregado correctamente'})
         } catch (err) {
             console.log(err)
             if(err instanceof errors.AlreadyInUseError) {
                 return res.status(400).json({message: err.message})
             }
-            return res.status(500).json({message: 'Could not add cuit to user'})
+            return res.status(500).json({message: 'No se pudo agregar el cuit'})
         }
     }
     static async getAllCuits(req, res) {
@@ -50,7 +50,7 @@ class CuitController {
             return res.status(200).json(cuits)
         } catch (err) {
             console.log(err)
-            return res.status(500).json({message: 'Could not find user cuits'})
+            return res.status(500).json({message: 'No se pudieron obtener los cuits'})
         }
     }
     static async getCuit(req,res) {
@@ -63,20 +63,20 @@ class CuitController {
             if(err instanceof errors.NotFoundError) {
                 return res.status(404).json({message: err.message })
             }
-            return res.status(500).json({message: 'Could not search cuit to user'})
+            return res.status(500).json({message: 'No se pudo buscar el cuit'})
         }
     }
     static async removeCuit(req,res) {
         try {
             const {id} = req.params
             await CuitService.delete(res.locals.user.organization, id)
-            return res.status(204).json({message: 'Cuit successfully removed'})
+            return res.status(204).json({message: 'Cuit eliminado correctamente'})
         } catch (err) {
             console.log(err)
             if(err instanceof errors.NotFoundError) {
                 return res.status(404).json({message: err.message })
             }
-            return res.status(500).json({message: 'Could not remove cuit from user'})
+            return res.status(500).json({message: 'No se pudo eliminar el cuit'})
         }
     }
 }
