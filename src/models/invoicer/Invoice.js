@@ -75,6 +75,11 @@ const invoiceSchema = new mongoose.Schema({
     caeExpirationDate: {
         type: String,
     },
+    // Número de la factura que acredita una nota de crédito
+    asociatedInvoice: {
+        type: Number,
+        required: false,
+    },
     version: {
         type: String
     },

@@ -241,6 +241,9 @@ class AFIPService {
         if(!cuit) {
           throw new errors.NotFoundError('Cuit no registrado para el usuario')
         }
+        if(creditTypes.includes(data.invoiceType) && !data.asociatedInvoice) {
+          throw new errors.ValidationError('No sabemos a qué factura corresponde la nota de crédito. Generala desde la factura original')
+        }
         const destinataryVatCondition = resolveVatCondition(data)
         const sale = await getSaleData(data, cuitId)
         const authorization = await this.getCuitToken(cuitId, organization)
@@ -280,7 +283,7 @@ class AFIPService {
         if(creditTypes.includes(data.invoiceType)) {
           parsedData['CbtesAsoc'] = [ // (Opcional) Comprobantes asociados
             {
-              'Tipo' 		: invoiceTypes[data.invoiceType], // Tipo de comprobante (ver tipos disponibles) 
+              'Tipo' 		: invoiceTypes[data.invoiceType.slice(-1)], // Tipo de la factura que se acredita: la de la misma letra
               'PtoVta' 	: cuit.salePoint,
               'Nro' 		: data.asociatedInvoice, // Numero de comprobante
             }

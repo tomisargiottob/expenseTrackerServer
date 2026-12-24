@@ -101,6 +101,28 @@ test('sends an unidentified final consumer as document type 99 and number 0', as
     assert.match(requestXml, /CondicionIVAReceptorId>5</)
 })
 
+test('a credit note references the invoice it credits, not another credit note', async () => {
+    for (const [letter, noteType, type] of [['A', 3, 1], ['B', 8, 6], ['C', 13, 11]]) {
+        await createService().createAFIPInvoice('cuit', 'org', invoiceData({
+            invoiceType: `NOTA_CREDITO_${letter}`,
+            destinataryVatCondition: letter === 'B' ? 4 : 1,
+            asociatedInvoice: 12,
+        }))
+        assert.match(requestXml, new RegExp(`CbteTipo>${noteType}<`))
+        assert.match(requestXml, new RegExp(`CbteAsoc>\\s*<(\\w+:)?Tipo>${type}<[\\s\\S]*Nro>12<`))
+        assert.equal(new invoiceModel(created[0]).asociatedInvoice, 12)
+    }
+})
+
+test('does not save or send a credit note without its invoice', async () => {
+    await assert.rejects(
+        createService().createAFIPInvoice('cuit', 'org', invoiceData({ invoiceType: 'NOTA_CREDITO_C' })),
+        /a qué factura corresponde/,
+    )
+    assert.equal(created.length, 0)
+    assert.equal(requestXml, undefined)
+})
+
 // Medianoche UTC es un día elegido en el calendario; con hora, vale el día que era en Argentina
 for (const timezone of ['UTC', 'America/Argentina/Buenos_Aires']) {
     test(`uses the Argentine day with the server in ${timezone}`, async () => {
