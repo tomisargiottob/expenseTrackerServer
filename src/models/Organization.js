@@ -10,6 +10,11 @@ const organizationSchema = new mongoose.Schema({
     type: Number,
     required: true,
   },
+  // Cantidad elegida que todavía no se habilitó porque falta autorizar el pago
+  pendingMaxCuits: {
+    type: Number,
+    required: false,
+  },
   freeAccount: {
     type: Boolean,
     required: true,
