@@ -40,6 +40,10 @@ const invoiceSchema = new mongoose.Schema({
         type: String,
         required: false,       
     },
+    destinataryVatCondition: {
+        type: Number,
+        required: false,
+    },
     items: [{
         description: {
             type: String,

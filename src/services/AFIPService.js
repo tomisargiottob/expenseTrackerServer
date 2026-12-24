@@ -8,6 +8,7 @@ import errors from 'common-errors'
 import { fileURLToPath } from 'url';
 import { creditTypes, invoiceTypes } from '../constants/AFIP';
 import { convertDateToAAAAMMDD, parseStringResponse } from '../utils/dates';
+import { resolveVatCondition } from '../utils/vatCondition';
 import cuitModel from '../models/invoicer/Cuit';
 import invoiceModel from '../models/invoicer/Invoice';
 import BalanceService from './balanceService';
@@ -24,6 +25,11 @@ const xmlParser = new xml2js.Parser({
 
 function roundDecimals(number) {
   return +Math.round(+number * 100) /100
+}
+
+// Une los mensajes de error que devuelve AFIP. Vacío si no hay errores.
+function getAFIPErrors(response) {
+  return [].concat(response?.Errors?.Err || []).map((err) => parseStringResponse(err.Msg)).join(', ')
 }
 
 function sumObjectsById(objects) {
@@ -184,9 +190,10 @@ class AFIPService {
         if(!cuit) {
           throw new errors.NotFoundError('Cuit no registrado para el usuario')
         }
+        const destinataryVatCondition = resolveVatCondition(data)
         const authorization = await this.getCuitToken(cuitId, organization)
         data.number = parseInt(data.number)
-        const invoice = await invoiceModel.create({...data, cuit: cuitId})
+        const invoice = await invoiceModel.create({...data, destinataryVatCondition, cuit: cuitId})
         const {totalAmount, totalIva, vats, notTaxedAmount, excentAmount } = this.getVatTypes(data.items,cuit)
         const parsedData = {
           'CantReg' 		: 1,
@@ -209,6 +216,7 @@ class AFIPService {
           'FchVtoPago' 	: convertDateToAAAAMMDD(data.date), // (Opcional) Fecha de vencimiento del servicio (yyyymmdd), obligatorio para Concepto 2 y 3
           'MonId' 		: 'PES', 
           'MonCotiz' 		: 1, 
+          'CondicionIVAReceptorId' : destinataryVatCondition, // El orden importa: va después de MonCotiz
           ...(data.invoiceType === 'C' || data.invoiceType === 'NOTA_CREDITO_C' ? {} :
           {
             'Iva':  vats
@@ -260,10 +268,12 @@ class AFIPService {
     
         let [ result ] = await this.soapClient['FECAESolicitarAsync']({...req, Auth: {Sign: authorization.sign, Token: authorization.token, Cuit: cuit.cuit.replaceAll('-','')}});
 
-        if(result.FECAESolicitarResult.FeCabResp.Resultado === 'R') {
-          const errors = result.FECAESolicitarResult?.Errors?.Err?.map((err) => err.Msg) || []
-          const observations= result.FECAESolicitarResult?.FeDetResp?.FECAEDetResponse[0]?.Observaciones?.Obs?.map((obs)=>  parseStringResponse(obs.Msg)) || []
-          const errorReason = [...errors,...observations].length ? [...errors,...observations].join(',') : 'Unknown AFIP Error'
+        const response = result.FECAESolicitarResult
+        // Si falla la autenticación o la validación general, AFIP responde solo con Errors, sin FeCabResp
+        if(!response?.FeCabResp || response.FeCabResp.Resultado === 'R') {
+          const afipErrors = getAFIPErrors(response)
+          const observations = response?.FeDetResp?.FECAEDetResponse?.[0]?.Observaciones?.Obs?.map((obs)=>  parseStringResponse(obs.Msg)) || []
+          const errorReason = [afipErrors, ...observations].filter(Boolean).join(', ') || 'AFIP rechazó la factura sin indicar el motivo'
           await invoiceModel.updateOne({_id: invoice._id}, {status: 'REJECTED', reason: errorReason })
           throw new Error(errorReason)
         }
@@ -310,7 +320,12 @@ class AFIPService {
       await this.connectClient()
 
       let [ result ] = await this.soapClient['FECompUltimoAutorizadoAsync']({...req, Auth: {Sign: authorization.sign, Token: authorization.token, Cuit: cuit.cuit.replaceAll('-','')}});
-      return +result.FECompUltimoAutorizadoResult?.CbteNro + 1;
+      const response = result.FECompUltimoAutorizadoResult
+      const afipErrors = getAFIPErrors(response)
+      if(afipErrors) {
+        throw new Error(afipErrors)
+      }
+      return +response?.CbteNro + 1;
     }
 }
 
