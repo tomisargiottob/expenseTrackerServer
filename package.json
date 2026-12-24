@@ -13,6 +13,7 @@
     "dev": "concurrently \"npm run server\" \"npm run client\"",
     "test": "node --experimental-specifier-resolution=node --test test",
     "check-delegation": "node --experimental-specifier-resolution=node scripts/checkDelegation.js",
+    "approve-delegation": "node --experimental-specifier-resolution=node scripts/approveDelegation.js",
     "start": "npx migrate-mongo up && node --experimental-specifier-resolution=node src/server.js",
     "heroku-postbuild": "NPM_CONFIG_PRODUCTION=false npm install --prefix client && npm run build --prefix client"
   },

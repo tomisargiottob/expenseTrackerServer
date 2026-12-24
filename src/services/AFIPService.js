@@ -13,6 +13,7 @@ import cuitModel from '../models/invoicer/Cuit';
 import invoiceModel from '../models/invoicer/Invoice';
 import salesAccountModel from '../models/invoicer/SalesAccount';
 import BalanceService from './balanceService';
+import { getDelegatedTicket } from './delegatedTicket';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -88,6 +89,9 @@ async function getSaleData({saleOrder, invoiceType}, cuitId) {
   return {saleOrder: {channel, accountId, orderId, number: saleOrder.number}, saleKey: `${channel}:${accountId}:${orderId}`}
 }
 
+// Error 600: el CUIT no figura entre los que nos delegaron la facturación
+const isMissingDelegation = (message) => /lista de relaciones/i.test(message)
+
 const DEBUG = false
 class AFIPService {
   constructor() {
@@ -105,6 +109,12 @@ class AFIPService {
           cuit: cuit._id,
           expirationTime
         }
+      }
+      if(cuit.delegated) {
+        if(!cuit.delegationApprovedAt) {
+          throw new errors.ValidationError('Todavía no confirmamos la delegación de este CUIT. Si ya la hiciste en ARCA, avisanos por WhatsApp.')
+        }
+        return getDelegatedTicket(cuit.delegationApprovedAt)
       }
       const cuitToken = await cuitTokenModel.findOne({cuit: cuit._id})
       if(cuitToken && new Date(cuitToken.expirationTime).getTime() > new Date().getTime()) {
@@ -169,6 +179,22 @@ class AFIPService {
       }
       await cuitTokenModel.create({...parsedResponse, cuit: cuit._id })
       return parsedResponse
+    }
+
+    // Lo que recibe el navegador al conectar un CUIT
+    async login(id, organization) {
+      const ticket = await this.getCuitToken(id, organization)
+      const cuit = await cuitModel.findOne({_id: id, organization})
+      if(!cuit.delegated) return ticket
+      // El ticket se obtiene aunque falte la delegación: hay que consultar algo de este CUIT para saber si funciona
+      try {
+        await this.getNextInvoiceNumber(id, organization, cuit.registerType === 'MONOTRIBUTO' ? 'C' : 'B')
+      } catch (err) {
+        if(!isMissingDelegation(err.message)) throw err
+        throw new errors.ValidationError('ARCA no reconoce la delegación de este CUIT. Revisá que nos hayas delegado “Facturación Electrónica” o volvé a intentarlo más tarde.')
+      }
+      // Sin token ni sign: con ellos se podría facturar por cualquier CUIT que nos delegó
+      return { expirationTime: ticket.expirationTime }
     }
 
     getVatTypes(vatTotals, cuit) {

@@ -1,5 +1,6 @@
 import organizationModel from '../../models/Organization';
 import CuitService from '../../services/cuitService';
+import { isDelegationConfigured } from '../../services/delegatedTicket';
 import errors from 'common-errors'
 
 class CuitController {
@@ -17,6 +18,17 @@ class CuitController {
                 staticVat,
                 vat,
             } = req.body;
+            // Sin certificado propio, el CUIT se conecta por delegación
+            const delegated = !certificate && !privateKey
+            if(!delegated && !(certificate && privateKey)) {
+                return res.status(400).json({message: 'Adjuntá el certificado y la clave privada'})
+            }
+            if(delegated && !/^\d{11}$/.test(String(cuit).replace(/-/g, ''))) {
+                return res.status(400).json({message: 'Ingresá un CUIT o CUIL válido (XX-XXXXXXXX-X)'})
+            }
+            if(delegated && !isDelegationConfigured()) {
+                return res.status(503).json({message: 'La conexión por delegación no está disponible por el momento'})
+            }
             const cuits = await CuitService.count(res.locals.user.organization)
             const organization = await organizationModel.findById(res.locals.user.organization)
             if(cuits + 1 > organization.maxCuits && !organization.freeAccount) {
@@ -30,6 +42,7 @@ class CuitController {
                 initAct,
                 registerType,
                 salePoint,
+                delegated,
                 certificate,
                 privateKey,
                 staticVat,

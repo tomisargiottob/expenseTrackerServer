@@ -8,11 +8,14 @@ class AFIPController{
   static async getCMSToken(req, res) {
     try{
       const {id, organizationId} = req.params;
-      const token = await afipService.getCuitToken(id, organizationId)
+      const token = await afipService.login(id, organizationId)
       res.status(200).json(token)
     } catch (err) {
       if(err instanceof errors.NotFoundError) {
         return res.status(404).json({message: err.message })
+      }
+      if(err instanceof errors.ValidationError) {
+        return res.status(400).json({message: err.message })
       }
       res.status(500).json({message: err.message})
     }
