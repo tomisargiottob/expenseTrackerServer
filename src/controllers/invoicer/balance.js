@@ -7,7 +7,7 @@ class BalanceController {
         try {
             const { balances } = req.body;
             const { id } = req.params
-            const existentCuit = CuitService.one(res.locals.user.organization, id)
+            const existentCuit = await CuitService.one(res.locals.user.organization, id)
             if(!existentCuit) {
                 throw errors.NotFoundError('Cuit no registrado en la organización')
             }
@@ -27,7 +27,7 @@ class BalanceController {
     static async getAllBalances(req, res) {
         try {
             const { id } = req.params
-            const existentCuit = CuitService.one(res.locals.user.organization, id)
+            const existentCuit = await CuitService.one(res.locals.user.organization, id)
             if(!existentCuit) {
                 throw errors.NotFoundError('Cuit no registrado en la organización')
             }
