@@ -87,6 +87,19 @@ test('stores the default used for a DNI', async () => {
     assert.match(requestXml, /CondicionIVAReceptorId>5</)
 })
 
+test('sends an unidentified final consumer as document type 99 and number 0', async () => {
+    await createService().createAFIPInvoice('cuit', 'org', invoiceData({
+        invoiceType: 'B',
+        destinatary: 'Consumidor Final',
+        destinataryDocumentType: '99',
+        destinataryDocument: '0',
+        destinataryVatCondition: 5,
+    }))
+    assert.match(requestXml, /DocTipo>99</)
+    assert.match(requestXml, /DocNro>0</)
+    assert.match(requestXml, /CondicionIVAReceptorId>5</)
+})
+
 test('does not save or send an invoice without the VAT condition', async () => {
     await assert.rejects(
         createService().createAFIPInvoice('cuit', 'org', invoiceData({ destinataryVatCondition: undefined })),
