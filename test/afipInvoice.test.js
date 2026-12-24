@@ -4,7 +4,7 @@ import http from 'node:http'
 import AFIPService from '../src/services/AFIPService'
 import cuitModel from '../src/models/invoicer/Cuit'
 import invoiceModel from '../src/models/invoicer/Invoice'
-import tiendanubeStoreModel from '../src/models/invoicer/TiendanubeStore'
+import salesAccountModel from '../src/models/invoicer/SalesAccount'
 import BalanceService from '../src/services/balanceService'
 
 // Servidor SOAP falso: guarda el XML recibido y responde lo que indique cada test.
@@ -160,10 +160,10 @@ test('returns the next invoice number, or the AFIP error', async () => {
     await assert.rejects(createService(denied).getNextInvoiceNumber('cuit', 'org', 'C'), /lista de relaciones/)
 })
 
-// Ventas de Tiendanube
-const sale = { storeId: '1', orderId: '5', number: 105 }
+// Ventas de un canal
+const sale = { channel: 'tiendanube', accountId: '1', orderId: '5', number: 105 }
 const pending = (overrides) => ({
-    ...invoiceData(), _id: 'invoice', number: 7, saleKey: '1:5', createdAt: new Date(Date.now() - 180000), ...overrides,
+    ...invoiceData(), _id: 'invoice', number: 7, saleKey: 'tiendanube:1:5', createdAt: new Date(Date.now() - 180000), ...overrides,
 })
 const lookup = (content) => envelope(
     `<FECompConsultarResponse xmlns="http://ar.gov.afip.dif.FEV1/"><FECompConsultarResult>${content}</FECompConsultarResult></FECompConsultarResponse>`)
@@ -171,31 +171,31 @@ const issued = ({ total = 121, document = 30111111118 } = {}) => lookup(
     `<ResultGet><DocNro>${document}</DocNro><ImpTotal>${total}</ImpTotal><CodAutorizacion>123</CodAutorizacion><FchVto>20270101</FchVto></ResultGet>`)
 const lookupError = (code) => lookup(`<Errors><Err><Code>${code}</Code><Msg>Error ${code}</Msg></Err></Errors>`)
 
-const connectStore = (connected) => { tiendanubeStoreModel.findOne = async () => (connected ? { storeId: '1' } : null) }
+const connectAccount = (connected) => { salesAccountModel.findOne = async () => (connected ? { accountId: '1' } : null) }
 
 test('links the invoice to the sale and ignores a sale key sent by the client', async () => {
-    connectStore(true)
-    await createService().createAFIPInvoice('cuit', 'org', invoiceData({ tiendanubeOrder: sale, saleKey: 'fake' }))
-    assert.equal(created[0].saleKey, '1:5')
-    assert.deepEqual(created[0].tiendanubeOrder, sale)
+    connectAccount(true)
+    await createService().createAFIPInvoice('cuit', 'org', invoiceData({ saleOrder: sale, saleKey: 'fake' }))
+    assert.equal(created[0].saleKey, 'tiendanube:1:5')
+    assert.deepEqual(created[0].saleOrder, sale)
     await createService().createAFIPInvoice('cuit', 'org', invoiceData({ saleKey: 'fake' }))
     assert.equal(created[0].saleKey, undefined)
 })
 
-test('does not issue an invoice for a sale from a store of another CUIT', async () => {
-    connectStore(false)
-    await assert.rejects(createService().createAFIPInvoice('cuit', 'org', invoiceData({ tiendanubeOrder: sale })), /no está conectada/)
+test('does not issue an invoice for a sale from an account of another CUIT', async () => {
+    connectAccount(false)
+    await assert.rejects(createService().createAFIPInvoice('cuit', 'org', invoiceData({ saleOrder: sale })), /no está conectada/)
     assert.equal(created.length, 0)
     assert.equal(requestXml, undefined)
 })
 
 test('does not send a sale that already has an invoice', async () => {
-    connectStore(true)
+    connectAccount(true)
     const service = createService()
     const { create } = invoiceModel
     invoiceModel.create = async () => { throw Object.assign(new Error('E11000'), { code: 11000 }) }
     try {
-        await assert.rejects(service.createAFIPInvoice('cuit', 'org', invoiceData({ tiendanubeOrder: sale })), /Esta venta ya tiene una factura/)
+        await assert.rejects(service.createAFIPInvoice('cuit', 'org', invoiceData({ saleOrder: sale })), /Esta venta ya tiene una factura/)
     } finally {
         invoiceModel.create = create
     }
@@ -203,8 +203,8 @@ test('does not send a sale that already has an invoice', async () => {
 })
 
 test('a rejection frees the sale', async () => {
-    connectStore(true)
-    await assert.rejects(createService(rejected).createAFIPInvoice('cuit', 'org', invoiceData({ tiendanubeOrder: sale })))
+    connectAccount(true)
+    await assert.rejects(createService(rejected).createAFIPInvoice('cuit', 'org', invoiceData({ saleOrder: sale })))
     assert.deepEqual(updates, [{ status: 'REJECTED', reason: 'Numero incorrecto', $unset: { saleKey: 1 } }])
 })
 

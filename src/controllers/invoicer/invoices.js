@@ -3,7 +3,7 @@ import errors from 'common-errors'
 import InvoiceService from "../../services/invoiceService"
 import CuitService from "../../services/cuitService";
 import MailService from "../../services/mailingService";
-import { getMessage } from "./tiendanube";
+import { getMessage } from "./sales";
 
 const afipService = new AFIPService()
 const mailService = new MailService()

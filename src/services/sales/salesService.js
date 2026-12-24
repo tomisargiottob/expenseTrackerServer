@@ -1,0 +1,252 @@
+import { randomBytes } from 'crypto'
+import errors from 'common-errors'
+import jwt from 'jsonwebtoken'
+import { MERCADOLIBRE, TIENDANUBE } from '../../constants/salesChannels'
+import salesAccountModel from '../../models/invoicer/SalesAccount'
+import invoiceModel from '../../models/invoicer/Invoice'
+import AFIPService from '../AFIPService'
+import CuitService from '../cuitService'
+import { tiendanubeChannel } from '../tiendanube/tiendanubeService'
+import { mercadolibreChannel } from '../mercadolibre/mercadolibreService'
+import { mapWithLimit } from '../../utils/concurrency'
+import { toArgentineDay } from '../../utils/dates'
+import { ChannelError } from './channelRequest'
+import { getItemsTotal } from './invoiceData'
+
+const STATE_PURPOSE = 'sales-channel'
+const DAY = 24 * 60 * 60 * 1000
+const PARALLEL_DRAFTS = 5
+const TOKENS = '+accessToken +refreshToken'
+const NOT_CONNECTED = 'La cuenta no está conectada a este CUIT'
+
+export const SALE_STATUS = {
+    NOT_INVOICED: 'NOT_INVOICED',
+    INVOICED: 'INVOICED',
+    REJECTED: 'REJECTED',
+    PENDING: 'PENDING',
+    OTHER_CUIT: 'OTHER_CUIT',
+}
+
+const channels = new Map([
+    [TIENDANUBE, tiendanubeChannel],
+    [MERCADOLIBRE, mercadolibreChannel],
+])
+
+const afipService = new AFIPService()
+
+const getChannel = (id) => {
+    const channel = channels.get(id)
+    if (!channel) throw new errors.NotFoundError('El canal de venta no existe')
+    return channel
+}
+
+const getConfiguredChannel = (id) => {
+    const channel = getChannel(id)
+    if (!channel.isConfigured()) {
+        throw new ChannelError(`La conexión con ${channel.name} no está disponible por el momento.`, 503)
+    }
+    return channel
+}
+
+const getSaleStatus = (invoice, cuitId) => {
+    if (!invoice) return SALE_STATUS.NOT_INVOICED
+    // Rechazada: la venta quedó libre para volver a facturarla
+    if (!invoice.saleKey) return SALE_STATUS.REJECTED
+    if (String(invoice.cuit) !== String(cuitId)) return SALE_STATUS.OTHER_CUIT
+    return invoice.status === 'PROCESSED' ? SALE_STATUS.INVOICED : SALE_STATUS.PENDING
+}
+
+class SalesService {
+    static async getIntegrations(cuitId, organization) {
+        await CuitService.one(organization, cuitId)
+        const accounts = await salesAccountModel.find({ cuit: cuitId })
+        return {
+            channels: [...channels].map(([id, channel]) => ({
+                channel: id,
+                available: channel.isConfigured(),
+                accounts: accounts
+                    .filter((account) => account.channel === id)
+                    .map(({ accountId, name }) => ({ channel: id, accountId, name })),
+            })),
+        }
+    }
+
+    static async getAuthorizationUrl(channelId, cuitId, user) {
+        const channel = getConfiguredChannel(channelId)
+        await CuitService.one(user.organization, cuitId)
+        const nonce = randomBytes(16).toString('hex')
+        // Sin `user` en el contenido, este token no sirve para iniciar sesión
+        const state = jwt.sign(
+            {
+                purpose: STATE_PURPOSE, channel: channelId, nonce,
+                cuit: cuitId, organization: user.organization, userId: String(user._id),
+            },
+            process.env.JWT_SECRET_KEY,
+            { expiresIn: '10m' },
+        )
+        return channel.getAuthorizationUrl(state, nonce)
+    }
+
+    static verifyState(state, channelId, cuitId, user) {
+        let data
+        try {
+            data = jwt.verify(state, process.env.JWT_SECRET_KEY)
+        } catch (err) {
+            throw new errors.ValidationError('El pedido de conexión venció. Volvé a conectar la cuenta.')
+        }
+        const isValid = data.purpose === STATE_PURPOSE && data.channel === channelId && data.cuit === String(cuitId)
+            && data.organization === user.organization && data.userId === String(user._id)
+        if (!isValid) throw new errors.ValidationError('El pedido de conexión no es válido. Volvé a conectar la cuenta.')
+        return data
+    }
+
+    // Sin `state`, la instalación empezó en el canal y el usuario eligió el CUIT en la pantalla de conexión
+    static async connect(channelId, cuitId, user, { code, state }) {
+        const channel = getConfiguredChannel(channelId)
+        await CuitService.one(user.organization, cuitId)
+        if (!state && channel.requiresState) {
+            throw new errors.ValidationError('El pedido de conexión no es válido. Volvé a conectar la cuenta.')
+        }
+        const { nonce } = state ? this.verifyState(state, channelId, cuitId, user) : {}
+        if (!code) throw new errors.ValidationError(`Falta el permiso de ${channel.name}. Volvé a conectar la cuenta.`)
+
+        const { accountId, ...tokens } = await channel.exchangeCode({ code, nonce })
+        const existing = await salesAccountModel.findOne({ channel: channelId, accountId })
+        if (existing && String(existing.cuit) !== String(cuitId)) {
+            // Un token nuevo anula el anterior: se guarda para no cortar la conexión que ya existía
+            await salesAccountModel.updateOne({ channel: channelId, accountId }, tokens)
+            throw new errors.ValidationError(`La cuenta ya está conectada a otro CUIT. Desconectala desde ese CUIT o quitá la aplicación en ${channel.name}.`)
+        }
+        const account = { accountId, ...tokens }
+        const name = await channel.getAccountName(account)
+        await salesAccountModel.updateOne(
+            { channel: channelId, accountId, cuit: cuitId, organization: user.organization },
+            { ...tokens, name },
+            { upsert: true },
+        )
+        await channel.onConnected?.(account)
+        return { channel: channelId, accountId, name }
+    }
+
+    // Funciona aunque el canal no esté configurado
+    static async disconnect(channelId, cuitId, organization, accountId) {
+        await CuitService.one(organization, cuitId)
+        const { deletedCount } = await salesAccountModel.deleteOne({
+            channel: String(channelId), accountId: String(accountId), cuit: cuitId,
+        })
+        if (!deletedCount) throw new errors.NotFoundError(NOT_CONNECTED)
+    }
+
+    static async listSales(cuitId, organization, days) {
+        const cuit = await CuitService.one(organization, cuitId)
+        const accounts = await salesAccountModel.find({ cuit: cuitId }).select(TOKENS)
+        const since = new Date(Date.now() - days * DAY)
+        const accountErrors = []
+
+        const salesByAccount = await Promise.all(accounts.map(async (account) => {
+            try {
+                return await this.listAccountSales(account, cuit, cuitId, since)
+            } catch (err) {
+                // Una cuenta con problemas no impide ver las ventas de las otras
+                if (!(err instanceof ChannelError)) throw err
+                accountErrors.push(`${account.name}: ${err.message}`)
+                return []
+            }
+        }))
+
+        return {
+            accounts: accounts.map(({ channel, accountId, name }) => ({ channel, accountId, name })),
+            sales: salesByAccount.flat().sort((prev, next) => new Date(next.createdAt) - new Date(prev.createdAt)),
+            errors: accountErrors,
+        }
+    }
+
+    static async listAccountSales(account, cuit, cuitId, since) {
+        const { channel, accountId, name } = account
+        const sales = await getConfiguredChannel(channel).getSales(account, since, cuit)
+        const invoices = await invoiceModel.find({
+            'saleOrder.channel': channel,
+            'saleOrder.accountId': accountId,
+            'saleOrder.orderId': { $in: sales.map(({ orderId }) => orderId) },
+        }).sort({ createdAt: 1 })
+
+        // Vale la factura vigente. Si no hay, la última rechazada
+        const invoiceByOrder = new Map()
+        invoices.forEach((invoice) => {
+            const { orderId } = invoice.saleOrder
+            const isOwn = String(invoice.cuit) === String(cuitId)
+            if (invoice.saleKey || (isOwn && !invoiceByOrder.get(orderId)?.saleKey)) invoiceByOrder.set(orderId, invoice)
+        })
+
+        return sales
+            .map((sale) => ({ sale, invoice: invoiceByOrder.get(sale.orderId) }))
+            .filter(({ sale, invoice }) => sale.paid || invoice?.saleKey)
+            .map(({ sale, invoice }) => {
+                const status = getSaleStatus(invoice, cuitId)
+                // Sin borrador, a la venta le falta el envío y el nombre fiscal del comprador. La factura los tiene
+                const isFromInvoice = !sale.invoiceData && [SALE_STATUS.INVOICED, SALE_STATUS.PENDING].includes(status)
+                return {
+                    ...sale,
+                    channel,
+                    accountId,
+                    accountName: name,
+                    date: toArgentineDay(sale.createdAt),
+                    customer: isFromInvoice ? invoice.destinatary : sale.customer,
+                    total: isFromInvoice ? getItemsTotal(invoice.items) : sale.total,
+                    status,
+                    refunded: status === SALE_STATUS.INVOICED && sale.refunded,
+                    // Los datos de una factura de otro CUIT no se muestran
+                    invoice: invoice && status !== SALE_STATUS.OTHER_CUIT ? invoice.toJSON() : undefined,
+                }
+            })
+    }
+
+    // Completa las ventas que el canal lista sin los datos de la factura
+    static async getDrafts(cuitId, organization, sales) {
+        const cuit = await CuitService.one(organization, cuitId)
+        const accounts = await salesAccountModel.find({ cuit: cuitId }).select(TOKENS)
+        const drafts = await mapWithLimit(sales, PARALLEL_DRAFTS, async ({ channel, accountId, orderId }) => {
+            const key = { channel, accountId, orderId }
+            const account = accounts.find((item) => item.channel === channel && item.accountId === accountId)
+            if (!account) return { ...key, error: NOT_CONNECTED }
+            try {
+                const { paid, customer, total, missing, invoiceData } = await getConfiguredChannel(channel).getSale(account, orderId, cuit)
+                return {
+                    ...key, customer, total, invoiceData,
+                    missing: paid ? missing : ['La venta ya no figura como pagada', ...missing],
+                }
+            } catch (err) {
+                if (err instanceof errors.NotFoundError) return { ...key, error: err.entity_name }
+                if (!(err instanceof ChannelError)) throw err
+                return { ...key, error: err.message }
+            }
+        })
+        return { drafts }
+    }
+
+    static async invoiceSale(cuitId, organization, { channel: channelId, accountId, orderId }) {
+        const channel = getConfiguredChannel(channelId)
+        const cuit = await CuitService.one(organization, cuitId)
+        const account = await salesAccountModel
+            .findOne({ channel: channelId, accountId: String(accountId), cuit: cuitId })
+            .select(TOKENS)
+        if (!account) throw new errors.NotFoundError(NOT_CONNECTED)
+
+        const sale = await channel.getSale(account, orderId, cuit)
+        if (!sale.paid) throw new errors.ValidationError(`La venta ya no figura como pagada en ${channel.name}`)
+        const { invoiceData, missing } = sale
+        if (missing.length) throw new errors.ValidationError(`${missing.join('. ')}. Facturala por separado para completarla`)
+
+        const number = await afipService.getNextInvoiceNumber(cuitId, organization, invoiceData.invoiceType)
+        await afipService.createAFIPInvoice(cuitId, organization, {
+            ...invoiceData,
+            number,
+            date: new Date(),
+            status: 'PENDING',
+            version: 'v2',
+            saleOrder: { channel: channelId, accountId: account.accountId, orderId: sale.orderId, number: sale.number },
+        })
+    }
+}
+
+export default SalesService

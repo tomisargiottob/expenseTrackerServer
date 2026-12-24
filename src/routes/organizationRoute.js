@@ -10,7 +10,7 @@ import getUser from '../middlewares/authMiddleware';
 import InvoiceController from '../controllers/invoicer/invoices';
 import BalanceController from '../controllers/invoicer/balance';
 import PaymentController from '../controllers/payments';
-import TiendanubeController from '../controllers/invoicer/tiendanube';
+import SalesController from '../controllers/invoicer/sales';
 
 const router = express.Router();
 const paymentController = new PaymentController()
@@ -61,12 +61,14 @@ router.post('/organizations/:organizationId/cuits/:id/invoices',getUser, Invoice
 router.get('/organizations/:organizationId/cuits/:id/invoices',getUser, InvoiceController.getInvoices)
 router.post('/organizations/:organizationId/cuits/:id/invoices/:invoiceId/verification',getUser, InvoiceController.verifyInvoice)
 
-// Tiendanube
-router.get('/organizations/:organizationId/cuits/:id/tiendanube/authorization',getUser, TiendanubeController.getAuthorization)
-router.post('/organizations/:organizationId/cuits/:id/tiendanube/stores',getUser, TiendanubeController.connectStore)
-router.delete('/organizations/:organizationId/cuits/:id/tiendanube/stores/:storeId',getUser, TiendanubeController.disconnectStore)
-router.get('/organizations/:organizationId/cuits/:id/tiendanube/sales',getUser, TiendanubeController.getSales)
-router.post('/organizations/:organizationId/cuits/:id/tiendanube/sales/:storeId/:orderId/invoice',getUser, TiendanubeController.invoiceSale)
+// Canales de venta (Tiendanube, Mercado Libre)
+router.get('/organizations/:organizationId/cuits/:id/integrations',getUser, SalesController.getIntegrations)
+router.get('/organizations/:organizationId/cuits/:id/integrations/:channel/authorization',getUser, SalesController.getAuthorization)
+router.post('/organizations/:organizationId/cuits/:id/integrations/:channel/accounts',getUser, SalesController.connectAccount)
+router.delete('/organizations/:organizationId/cuits/:id/integrations/:channel/accounts/:accountId',getUser, SalesController.disconnectAccount)
+router.get('/organizations/:organizationId/cuits/:id/sales',getUser, SalesController.getSales)
+router.post('/organizations/:organizationId/cuits/:id/sales/drafts',getUser, SalesController.getDrafts)
+router.post('/organizations/:organizationId/cuits/:id/sales/:channel/:accountId/:orderId/invoice',getUser, SalesController.invoiceSale)
 
 router.get('/organizations/:organizationId/cuits/:id/balances',getUser, BalanceController.getAllBalances)
 router.post('/organizations/:organizationId/cuits/:id/balances',getUser, BalanceController.batchBalanceCreate)

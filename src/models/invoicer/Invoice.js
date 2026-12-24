@@ -78,9 +78,9 @@ const invoiceSchema = new mongoose.Schema({
     version: {
         type: String
     },
-    // Venta de Tiendanube de la que salió la factura
-    tiendanubeOrder: {
-        type: new mongoose.Schema({ storeId: String, orderId: String, number: Number }, { _id: false }),
+    // Venta de la que salió la factura. En Mercado Libre, orderId es el carrito si la compra tiene uno
+    saleOrder: {
+        type: new mongoose.Schema({ channel: String, accountId: String, orderId: String, number: Number }, { _id: false }),
         required: false,
     },
     // Impide facturar dos veces la misma venta. Se quita si AFIP rechaza la factura
@@ -90,7 +90,7 @@ const invoiceSchema = new mongoose.Schema({
     },
 }, {timestamps: true})
 
-invoiceSchema.index({'tiendanubeOrder.orderId': 1}, {sparse: true})
+invoiceSchema.index({'saleOrder.orderId': 1}, {sparse: true})
 
 const invoiceModel = mongoose.model('Invoices' , invoiceSchema)
 

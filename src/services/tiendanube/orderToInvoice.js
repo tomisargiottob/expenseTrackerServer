@@ -1,15 +1,5 @@
 import { FINAL_CONSUMER } from '../../constants/AFIP'
-
-const DNI = '96'
-const CUIT = '80'
-
-const round = (amount) => Math.round(amount * 100) / 100
-
-const getDocumentType = (document) => {
-    if (document.length === 11) return CUIT
-    if ([7, 8].includes(document.length)) return DNI
-    return ''
-}
+import { DNI, getDocumentType, getItemsTotal, round } from '../sales/invoiceData'
 
 const getInvoiceType = (order, cuit) => {
     if (cuit.registerType === 'MONOTRIBUTO') return 'C'
@@ -22,7 +12,7 @@ const getItems = (order, cuit) => {
     const products = (order.products || [])
         .map(({ name, quantity, price }) => ({ description: name, units: Number(quantity), unitValue: Number(price), iva }))
         .filter(({ units, unitValue }) => units && unitValue)
-    const productsTotal = round(products.reduce((sum, { units, unitValue }) => sum + units * unitValue, 0))
+    const productsTotal = getItemsTotal(products)
     const discount = round(Number(order.discount) || 0)
     // La venta no informa el costo de envío: es lo que falta para llegar al total
     const shipping = round(Number(order.total) - productsTotal + discount)

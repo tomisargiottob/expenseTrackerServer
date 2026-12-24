@@ -2,7 +2,7 @@ import Cuit from '../models/invoicer/Cuit';
 import errors from 'common-errors'
 import Invoice from "../models/invoicer/Invoice";
 import Balance from '../models/invoicer/Balance';
-import TiendanubeStore from '../models/invoicer/TiendanubeStore';
+import SalesAccount from '../models/invoicer/SalesAccount';
 class CuitService {
     static async one(organization, _id) {
         const cuit = await Cuit.findOne({organization, _id}).select({certificate: 0, privateKey: 0})
@@ -36,7 +36,7 @@ class CuitService {
         }
         await Invoice.deleteMany({cuit: id})
         await Balance.deleteMany({cuit: id})
-        await TiendanubeStore.deleteMany({cuit: id})
+        await SalesAccount.deleteMany({cuit: id})
         await Cuit.findOneAndRemove({organization: organizationid, _id: id})
     }
 }

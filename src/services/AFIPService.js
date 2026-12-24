@@ -11,7 +11,7 @@ import { convertDateToAAAAMMDD, parseStringResponse, toArgentineDay } from '../u
 import { resolveVatCondition } from '../utils/vatCondition';
 import cuitModel from '../models/invoicer/Cuit';
 import invoiceModel from '../models/invoicer/Invoice';
-import tiendanubeStoreModel from '../models/invoicer/TiendanubeStore';
+import salesAccountModel from '../models/invoicer/SalesAccount';
 import BalanceService from './balanceService';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -76,15 +76,16 @@ const getAuth = (authorization, cuit) => ({
 })
 
 // La venta de la que sale la factura. Una nota de crédito no ocupa la venta
-async function getSaleData({tiendanubeOrder, invoiceType}, cuitId) {
-  if(!tiendanubeOrder || creditTypes.includes(invoiceType)) return {}
-  const storeId = String(tiendanubeOrder.storeId)
-  const orderId = String(tiendanubeOrder.orderId)
-  const store = await tiendanubeStoreModel.findOne({storeId, cuit: cuitId})
-  if(!store) {
-    throw new errors.NotFoundError('La tienda no está conectada a este CUIT')
+async function getSaleData({saleOrder, invoiceType}, cuitId) {
+  if(!saleOrder || creditTypes.includes(invoiceType)) return {}
+  const channel = String(saleOrder.channel)
+  const accountId = String(saleOrder.accountId)
+  const orderId = String(saleOrder.orderId)
+  const account = await salesAccountModel.findOne({channel, accountId, cuit: cuitId})
+  if(!account) {
+    throw new errors.NotFoundError('La cuenta no está conectada a este CUIT')
   }
-  return {tiendanubeOrder: {storeId, orderId, number: tiendanubeOrder.number}, saleKey: `${storeId}:${orderId}`}
+  return {saleOrder: {channel, accountId, orderId, number: saleOrder.number}, saleKey: `${channel}:${accountId}:${orderId}`}
 }
 
 const DEBUG = false
@@ -221,7 +222,7 @@ class AFIPService {
         data.date = toArgentineDay(data.date)
         data.startDate = toArgentineDay(data.startDate)
         data.endDate = toArgentineDay(data.endDate)
-        const invoice = await this.saveInvoice({...data, tiendanubeOrder: undefined, saleKey: undefined, ...sale, destinataryVatCondition, cuit: cuitId})
+        const invoice = await this.saveInvoice({...data, saleOrder: undefined, saleKey: undefined, ...sale, destinataryVatCondition, cuit: cuitId})
         const {totalAmount, totalIva, vats, notTaxedAmount, excentAmount } = this.getVatTypes(data.items,cuit)
         const parsedData = {
           'CantReg' 		: 1,

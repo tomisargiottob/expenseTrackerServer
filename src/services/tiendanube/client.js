@@ -1,8 +1,6 @@
-import axios from 'axios'
+import { ChannelError, createRequest } from '../sales/channelRequest'
 
-const MAX_ATTEMPTS = 4
 const PAGE_SIZE = 200
-const REQUEST_TIMEOUT = 15000
 
 // Solo lo que se usa, para no traer más datos del comprador que los necesarios
 const ORDER_FIELDS = [
@@ -11,13 +9,6 @@ const ORDER_FIELDS = [
     'contact_name', 'contact_identification',
     'billing_name', 'billing_business_name', 'billing_customer_type', 'billing_document_type',
 ].join(',')
-
-export class TiendanubeError extends Error {
-    constructor(message, status) {
-        super(message)
-        this.status = status
-    }
-}
 
 const getApiUrl = () => process.env.TIENDANUBE_API_URL || 'https://api.tiendanube.com/2026-11'
 const getAuthUrl = () => process.env.TIENDANUBE_AUTH_URL || 'https://www.tiendanube.com/apps'
@@ -29,28 +20,15 @@ const getErrorMessage = (status) => {
     return 'No pudimos comunicarnos con Tiendanube. Volvé a intentarlo.'
 }
 
-// El error de axios lleva el token en los headers: se reemplaza para que nunca llegue a un log
-const request = async (config, attempt = 1) => {
-    try {
-        return await axios({
-            timeout: REQUEST_TIMEOUT,
-            ...config,
-            headers: { 'User-Agent': process.env.TIENDANUBE_USER_AGENT, ...config.headers },
-        })
-    } catch (err) {
-        const status = err.response?.status
-        if (status === 429 && attempt < MAX_ATTEMPTS) {
-            const reset = Number(err.response.headers['x-rate-limit-reset']) || 1000
-            await new Promise((resolve) => setTimeout(resolve, Math.min(reset, 5000)))
-            return request(config, attempt + 1)
-        }
-        throw new TiendanubeError(getErrorMessage(status), status)
-    }
-}
+const request = createRequest({
+    getErrorMessage,
+    getHeaders: () => ({ 'User-Agent': process.env.TIENDANUBE_USER_AGENT }),
+    getRetryDelay: ({ headers }) => Number(headers['x-rate-limit-reset']) || 1000,
+})
 
-const requestStore = ({ storeId, accessToken }, path, config) => request({
+const requestStore = ({ accountId, accessToken }, path, config) => request({
     ...config,
-    url: `${getApiUrl()}/${storeId}${path}`,
+    url: `${getApiUrl()}/${accountId}${path}`,
     headers: { Authorization: `Bearer ${accessToken}` },
 })
 
@@ -76,16 +54,16 @@ export const exchangeCode = async (code) => {
     }
     const storeId = data?.user_id ?? data?.store_id
     if (!data?.access_token || !storeId) {
-        throw new TiendanubeError('El permiso de Tiendanube venció. Volvé a conectar la tienda.', 400)
+        throw new ChannelError('El permiso de Tiendanube venció. Volvé a conectar la tienda.', 400)
     }
-    return { storeId: String(storeId), accessToken: data.access_token }
+    return { accountId: String(storeId), accessToken: data.access_token }
 }
 
 export const getStoreName = async (store) => {
     const { data } = await requestStore(store, '/store', { params: { fields: 'name' } })
     // El nombre viene por idioma: { es: 'Mi tienda' }
     const name = typeof data.name === 'string' ? data.name : data.name?.es || Object.values(data.name || {})[0]
-    return name || `Tienda ${store.storeId}`
+    return name || `Tienda ${store.accountId}`
 }
 
 // Tiendanube invalida el token al desinstalar la app
