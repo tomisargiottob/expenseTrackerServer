@@ -60,6 +60,8 @@ router.get('/organizations/:organizationId/cuits/:id/login',getUser, AFIPControl
 router.post('/organizations/:organizationId/cuits/:id/invoices',getUser, InvoiceController.createInvoice)
 router.get('/organizations/:organizationId/cuits/:id/invoices',getUser, InvoiceController.getInvoices)
 router.post('/organizations/:organizationId/cuits/:id/invoices/:invoiceId/verification',getUser, InvoiceController.verifyInvoice)
+router.get('/organizations/:organizationId/cuits/:id/invoices/:invoiceId/pdf',getUser, InvoiceController.getInvoicePdf)
+router.post('/organizations/:organizationId/cuits/:id/invoices/:invoiceId/email',getUser, InvoiceController.sendInvoiceEmail)
 
 // Canales de venta (Tiendanube, Mercado Libre)
 router.get('/organizations/:organizationId/cuits/:id/integrations',getUser, SalesController.getIntegrations)

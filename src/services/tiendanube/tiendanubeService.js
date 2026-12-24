@@ -62,6 +62,22 @@ export const tiendanubeChannel = {
     },
 }
 
+// Facturas de un comprador: las de sus ventas y, si la tienda sigue conectada, las que tienen su documento
+const getCustomerInvoices = (storeId, store, customer, orders) => {
+    const document = String(customer?.identification || '').replace(/\D/g, '')
+    return {
+        $or: [
+            {
+                'saleOrder.channel': TIENDANUBE,
+                'saleOrder.accountId': String(storeId),
+                'saleOrder.orderId': { $in: orders.map(String) },
+                ...(store && { cuit: store.cuit }),
+            },
+            ...(store && document ? [{ cuit: store.cuit, destinataryDocument: document }] : []),
+        ],
+    }
+}
+
 class TiendanubeService {
     // Tiendanube reintenta los avisos por 48 horas: uno viejo puede llegar después de reinstalar la app
     static async removeUninstalledStore(storeId) {
@@ -70,22 +86,17 @@ class TiendanubeService {
         await salesAccountModel.deleteOne({ _id: store._id })
     }
 
+    // Las facturas son comprobantes fiscales y se conservan. El correo al que se enviaron no lo es
+    static async redactCustomer({ store_id: storeId, customer, orders_to_redact: orders = [] }) {
+        const store = await salesAccountModel.findOne({ channel: TIENDANUBE, accountId: String(storeId) })
+        await invoiceModel.updateMany(getCustomerInvoices(storeId, store, customer, orders), { $unset: { mailTo: 1 } })
+    }
+
     // El comprador pidió sus datos: lo único que se guarda de él son sus facturas
     static async sendCustomerData({ store_id: storeId, customer, orders_requested: orders = [] }) {
         const store = await salesAccountModel.findOne({ channel: TIENDANUBE, accountId: String(storeId) })
         if (!store) return
-        const document = String(customer?.identification || '').replace(/\D/g, '')
-        const invoices = await invoiceModel.find({
-            cuit: store.cuit,
-            $or: [
-                {
-                    'saleOrder.channel': TIENDANUBE,
-                    'saleOrder.accountId': store.accountId,
-                    'saleOrder.orderId': { $in: orders.map(String) },
-                },
-                ...(document ? [{ destinataryDocument: document }] : []),
-            ],
-        })
+        const invoices = await invoiceModel.find(getCustomerInvoices(storeId, store, customer, orders))
         const users = await userModel.find({ organization: store.organization })
         await mailService.sendCustomerData({ to: users.map(({ email }) => email), storeName: store.name, customer, invoices })
     }

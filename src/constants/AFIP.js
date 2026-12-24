@@ -21,3 +21,22 @@ export const vatConditionsByClass = {
     B: classBVatConditions,
     C: [...classAVatConditions, ...classBVatConditions],
 }
+
+// Los mismos textos que muestra el frontend
+export const vatConditionLabels = {
+    1: 'Responsable Inscripto',
+    4: 'Exento',
+    [FINAL_CONSUMER]: 'Consumidor Final',
+    6: 'Responsable Monotributo',
+    7: 'No Categorizado',
+    8: 'Proveedor del Exterior',
+    9: 'Cliente del Exterior',
+    10: 'IVA Liberado Ley 19.640',
+    13: 'Monotributista Social',
+    15: 'IVA No Alcanzado',
+    16: 'Monotributo Trabajador Independiente Promovido',
+}
+
+export const DNI_DOCUMENT_TYPE = '96'
+// Consumidor final sin identificar
+export const FINAL_CONSUMER_DOCUMENT_TYPE = '99'

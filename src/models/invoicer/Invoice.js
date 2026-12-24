@@ -80,6 +80,13 @@ const invoiceSchema = new mongoose.Schema({
         type: Number,
         required: false,
     },
+    // Último correo al que se envió el comprobante y cuándo
+    mailTo: {
+        type: String,
+    },
+    mailSentAt: {
+        type: Date,
+    },
     version: {
         type: String
     },

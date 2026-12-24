@@ -274,5 +274,25 @@ test('sends the customer data to the users of the CUIT', async () => {
     const { to, invoices: found } = await sent
     assert.deepEqual(to, ['ana@ejemplo.com'])
     assert.equal(found.length, 1)
-    assert.equal(await sendWebhook('/customers-redact', { store_id: 1 }), 200)
+})
+
+test('redacting a customer erases the email of their invoices, even after uninstalling', async () => {
+    const byOrder = { 'saleOrder.channel': 'tiendanube', 'saleOrder.accountId': '1', 'saleOrder.orderId': { $in: ['5'] } }
+    const data = { store_id: 1, customer: { identification: '30.111.222' }, orders_to_redact: [5] }
+    let update
+    invoiceModel.updateMany = async (...args) => { update = args }
+
+    setup({ connected: [store()] })
+    assert.equal(await sendWebhook('/customers-redact', data), 200)
+    assert.deepEqual(update, [
+        { $or: [{ ...byOrder, cuit: 'cuit' }, { cuit: 'cuit', destinataryDocument: '30111222' }] },
+        { $unset: { mailTo: 1 } },
+    ])
+
+    setup({ connected: [] })
+    assert.equal(await sendWebhook('/customers-redact', data), 200)
+    assert.deepEqual(update[0], { $or: [byOrder] })
+
+    invoiceModel.updateMany = async () => { throw new Error('down') }
+    assert.equal(await sendWebhook('/customers-redact', data), 500)
 })

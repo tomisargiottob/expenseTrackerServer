@@ -9,6 +9,7 @@ import { fileURLToPath } from 'url';
 import { creditTypes, invoiceTypes } from '../constants/AFIP';
 import { convertDateToAAAAMMDD, parseStringResponse, toArgentineDay } from '../utils/dates';
 import { resolveVatCondition } from '../utils/vatCondition';
+import { getVatTypes, roundDecimals } from '../utils/invoiceTotals';
 import cuitModel from '../models/invoicer/Cuit';
 import invoiceModel from '../models/invoicer/Invoice';
 import salesAccountModel from '../models/invoicer/SalesAccount';
@@ -25,44 +26,9 @@ const xmlParser = new xml2js.Parser({
 	tagNameProcessors: [key => key.replace('soapenv:', '')]
 });
 
-function roundDecimals(number) {
-  return +Math.round(+number * 100) /100
-}
-
 // Une los mensajes de error que devuelve AFIP. Vacío si no hay errores.
 function getAFIPErrors(response) {
   return [].concat(response?.Errors?.Err || []).map((err) => parseStringResponse(err.Msg)).join(', ')
-}
-
-function sumObjectsById(objects) {
-  const result = {};
-
-  objects.forEach(obj => {
-    const { Id, BaseImp, Importe } = obj;
-    if (!result[Id]) {
-      result[Id] = { Id, BaseImp: +BaseImp, Importe: +Importe };
-    } else {
-      result[Id].BaseImp += +BaseImp;
-      result[Id].Importe += +Importe;
-    }
-  });
-
-  const summedObjects = Object.values(result);
-
-  return summedObjects.map((ivaValue) =>({
-    Id: ivaValue.Id,
-    BaseImp: roundDecimals(ivaValue.BaseImp),
-    Importe: roundDecimals(ivaValue.Importe),
-  }))
-}
-
-const vatCodes = {
-  0: 3,
-  10.5: 4,
-  21: 5,
-  27: 6,
-  5: 8,
-  2.5: 9
 }
 
 // Error 602 de AFIP: el comprobante consultado no existe
@@ -197,44 +163,6 @@ class AFIPService {
       return { expirationTime: ticket.expirationTime }
     }
 
-    getVatTypes(vatTotals, cuit) {
-      let totalIva = 0
-      let totalAmount = 0
-      let excentAmount = 0
-      let notTaxedAmount = 0
-      let vats = vatTotals.reduce((vatData, {units, unitValue, iva}) => {
-        const total = units * unitValue
-        if (iva.toString().toLowerCase() === 'exento') {
-          excentAmount += total
-          return vatData
-        }
-        if (iva.toString().toLowerCase() === 'no gravado') {
-          notTaxedAmount += total
-          return vatData
-        }
-        const vatType = (iva ?? cuit.vat) / 100
-        const ivaImport = ((total / (1+vatType)) * vatType).toFixed(2)
-        const netAmount = (total / (1+vatType)).toFixed(2)
-        totalIva += +ivaImport
-        totalAmount += +netAmount
-        vatData.push({
-          'Id' 		: vatCodes[iva ?? cuit.vat], // Id del tipo de IVA (ver tipos disponibles) 
-          'BaseImp' 	: +netAmount, // Base imponible
-          'Importe' 	: +ivaImport // Importe 
-        })
-        return vatData
-      },[])
-
-      vats = sumObjectsById(vats)
-      return {
-        excentAmount,
-        notTaxedAmount,
-        totalIva: roundDecimals(totalIva),
-        totalAmount: roundDecimals(totalAmount),
-        vats,
-      }
-    }
-
     async createAFIPInvoice(cuitId, organization, data) {
       try {
         const cuit = await cuitModel.findOne({organization, _id: cuitId})
@@ -251,8 +179,8 @@ class AFIPService {
         data.date = toArgentineDay(data.date)
         data.startDate = toArgentineDay(data.startDate)
         data.endDate = toArgentineDay(data.endDate)
-        const invoice = await this.saveInvoice({...data, saleOrder: undefined, saleKey: undefined, ...sale, destinataryVatCondition, cuit: cuitId})
-        const {totalAmount, totalIva, vats, notTaxedAmount, excentAmount } = this.getVatTypes(data.items,cuit)
+        const invoice = await this.saveInvoice({...data, mailSentAt: undefined, saleOrder: undefined, saleKey: undefined, ...sale, destinataryVatCondition, cuit: cuitId})
+        const {totalAmount, totalIva, vats, notTaxedAmount, excentAmount } = getVatTypes(data.items,cuit)
         const parsedData = {
           'CantReg' 		: 1,
           'PtoVta' 		: cuit.salePoint,
@@ -384,7 +312,7 @@ class AFIPService {
         throw new Error(getAFIPErrors(response) || 'AFIP no respondió la consulta. Volvé a intentarlo')
       }
 
-      const {totalAmount, totalIva, notTaxedAmount, excentAmount} = this.getVatTypes(invoice.items, cuit)
+      const {totalAmount, totalIva, notTaxedAmount, excentAmount} = getVatTypes(invoice.items, cuit)
       const total = roundDecimals(totalAmount + totalIva + notTaxedAmount + excentAmount)
       // Con ese número pudo haberse emitido otra factura
       const isSameInvoice = found && roundDecimals(found.ImpTotal) === total
