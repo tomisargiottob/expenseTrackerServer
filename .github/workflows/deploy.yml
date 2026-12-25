@@ -1,0 +1,65 @@
+name: Test and deploy
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 16.20.2 # the one on the server
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    # One deploy at a time, and never cut one in the middle
+    concurrency:
+      group: deploy-backend
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 16.20.2
+          cache: npm
+      # Installed here because the server has 1 GB of memory. No dependency is compiled, so they can be copied
+      - run: npm ci --omit=dev
+      - name: Set up SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          [ -n "$DEPLOY_SSH_KEY" ] || { echo "::error::The DEPLOY_SSH_KEY secret is not set"; exit 1; }
+          install -m 700 -d ~/.ssh
+          (umask 077; printf "%s\n" "$DEPLOY_SSH_KEY" > ~/.ssh/deploy)
+          # Public key of the server: the deploy stops if another machine answers
+          echo "app.facturama.com.ar ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILh7KbmtLsJhI8aw8d0iE9xpXeAkg9Ii4Rq0tKrdlmGC" > ~/.ssh/known_hosts
+          printf "%s\n" "Host facturama" "  HostName app.facturama.com.ar" "  User ec2-user" "  IdentityFile ~/.ssh/deploy" \
+            "  IdentitiesOnly yes" "  StrictHostKeyChecking yes" "  ConnectTimeout 15" > ~/.ssh/config
+      - name: Copy the release
+        run: |
+          ssh facturama "mkdir -p ~/backend/releases/$GITHUB_SHA"
+          rsync -az --delete --exclude=/.git --exclude=/.github --exclude=/test --exclude=/.env ./ "facturama:backend/releases/$GITHUB_SHA/"
+      - name: Activate it
+        run: ssh facturama "bash ~/backend/releases/$GITHUB_SHA/deploy/release.sh $GITHUB_SHA"
+      - name: Check the public address
+        run: |
+          # Without a session the API answers 4xx. A 5xx means that nginx does not reach it
+          status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 https://app.facturama.com.ar/api/organizations)
+          echo "Status $status"
+          [ "$status" -ge 200 ] && [ "$status" -lt 500 ]
