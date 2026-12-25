@@ -6,6 +6,7 @@ import AccountTypesController from '../controllers/accountTypes';
 import AFIPController from '../controllers/invoicer/AFIPController';
 import CuitController from '../controllers/invoicer/cuit';
 import getUser from '../middlewares/authMiddleware';
+import requireSubscription from '../middlewares/subscriptionMiddleware';
 import InvoiceController from '../controllers/invoicer/invoices';
 import BalanceController from '../controllers/invoicer/balance';
 import PaymentController from '../controllers/payments';
@@ -59,7 +60,7 @@ router.post('/organizations/:organizationId/cuits/:id/invoiceDesign/preview',get
 router.post('/organizations/:organizationId/cuits/:id/delegation',getUser, CuitController.requestDelegation)
 router.get('/organizations/:organizationId/cuits/:id/login',getUser, AFIPController.getCMSToken)
 
-router.post('/organizations/:organizationId/cuits/:id/invoices',getUser, InvoiceController.createInvoice)
+router.post('/organizations/:organizationId/cuits/:id/invoices',getUser, requireSubscription, InvoiceController.createInvoice)
 router.get('/organizations/:organizationId/cuits/:id/invoices',getUser, InvoiceController.getInvoices)
 router.post('/organizations/:organizationId/cuits/:id/invoices/:invoiceId/verification',getUser, InvoiceController.verifyInvoice)
 router.get('/organizations/:organizationId/cuits/:id/invoices/:invoiceId/pdf',getUser, InvoiceController.getInvoicePdf)
@@ -72,13 +73,13 @@ router.post('/organizations/:organizationId/cuits/:id/integrations/:channel/acco
 router.delete('/organizations/:organizationId/cuits/:id/integrations/:channel/accounts/:accountId',getUser, SalesController.disconnectAccount)
 router.get('/organizations/:organizationId/cuits/:id/sales',getUser, SalesController.getSales)
 router.post('/organizations/:organizationId/cuits/:id/sales/drafts',getUser, SalesController.getDrafts)
-router.post('/organizations/:organizationId/cuits/:id/sales/:channel/:accountId/:orderId/invoice',getUser, SalesController.invoiceSale)
+router.post('/organizations/:organizationId/cuits/:id/sales/:channel/:accountId/:orderId/invoice',getUser, requireSubscription, SalesController.invoiceSale)
 
 router.get('/organizations/:organizationId/cuits/:id/balances',getUser, BalanceController.getAllBalances)
 router.post('/organizations/:organizationId/cuits/:id/balances',getUser, BalanceController.batchBalanceCreate)
 
 
-router.post('/organizations/:organizationId/cuits/:id/batchInvoice',getUser, InvoiceController.createBatchInvoice)
+router.post('/organizations/:organizationId/cuits/:id/batchInvoice',getUser, requireSubscription, InvoiceController.createBatchInvoice)
 router.get('/organizations/:organizationId/cuits/:id/invoiceNumber',getUser, AFIPController.getNextInvoiceNumber)
 
 

@@ -5,20 +5,31 @@ process.env.MERCADOPAGO_ACCESS_TOKEN = 'TEST-token'
 process.env.PRICING_BASIC = '7000'
 const { default: mercadopago } = await import('../src/services/paymentService/mercadopago')
 const { default: PaymentService } = await import('../src/services/paymentService/paymentService')
+const { default: PaymentController } = await import('../src/controllers/payments')
+const { default: requireSubscription } = await import('../src/middlewares/subscriptionMiddleware')
 const { default: cuitModel } = await import('../src/models/invoicer/Cuit')
 const { default: organizationModel } = await import('../src/models/Organization')
 
 const service = new PaymentService()
+const controller = new PaymentController()
 const user = { organization: 'org', email: 'ana@ejemplo.com' }
+const MINUTE = 60 * 1000
 
-// Organización y suscripción en memoria, en lugar de Mongo y Mercado Pago.
+// Organización y suscripciones en memoria, en lugar de Mongo y Mercado Pago.
 let organization
 let remote
-let charged
+let calls
+let down
 
 const setup = (overrides = {}, status = null) => {
     organization = { _id: 'org', maxCuits: 5, freeAccount: false, createdAt: new Date('2020-01-01'), ...overrides }
-    remote = { id: organization.suscriptionId, status }
+    remote = organization.suscriptionId ? { [organization.suscriptionId]: status } : {}
+    calls = []
+    down = false
+}
+const count = (name) => calls.filter(([call]) => call === name).length
+const checkConnection = () => {
+    if (down) throw Object.assign(new Error('Internal server error'), { status: 500 })
 }
 
 cuitModel.count = async () => 1
@@ -29,25 +40,50 @@ organizationModel.updateOne = async (filter, { $set = {}, $unset = {} }) => {
     Object.keys($unset).forEach((key) => delete organization[key])
 }
 mercadopago.preapproval.create = async (preference) => {
-    charged = preference.auto_recurring.transaction_amount
-    remote = { id: 'new', status: 'pending' }
-    return { response: { ...remote, init_point: 'link' } }
+    calls.push(['create', preference])
+    checkConnection()
+    remote.new = preference.status
+    return { response: { id: 'new', status: 'pending', init_point: 'link' } }
 }
 mercadopago.preapproval.update = async (preference) => {
-    charged = preference.auto_recurring.transaction_amount
-    return { response: { ...remote, init_point: 'link' } }
+    calls.push(['update', preference])
+    checkConnection()
+    if (preference.status) remote[preference.id] = preference.status
+    return { response: { id: preference.id, status: remote[preference.id], init_point: 'link' } }
 }
-mercadopago.preapproval.get = async () => ({ response: { ...remote } })
+mercadopago.preapproval.get = async (id) => {
+    calls.push(['get', id])
+    checkConnection()
+    if (!remote[id]) throw Object.assign(new Error('The preapproval does not exist'), { status: 404 })
+    return { response: { id, status: remote[id] } }
+}
+
+const run = async (handler, body = {}) => {
+    const res = {
+        locals: { user },
+        statusCode: 200,
+        status(code) { this.statusCode = code; return this },
+        json(data) { this.data = data; return this },
+        end() { return this },
+    }
+    let passed = false
+    await handler({ body }, res, () => { passed = true })
+    return { status: res.statusCode, data: res.data, passed }
+}
+const subscribe = (body) => run(controller.createPayment.bind(controller), body)
+const stop = () => run(controller.pauseSuscription.bind(controller))
+const invoice = () => run(requireSubscription)
 
 test('no sube el límite hasta que se autoriza el pago', async () => {
     setup()
     await service.createSubscription(50, user)
     assert.equal(organization.maxCuits, 5)
-    assert.deepEqual(await service.getSuscriptionData('org'), { maxCuits: 5, paymentRequired: true, cuitPrice: 7000 })
+    const data = { maxCuits: 5, paymentRequired: true, hasSubscription: false, payerEmail: 'ana@ejemplo.com', cuitPrice: 7000 }
+    assert.deepEqual(await service.getSuscriptionData('org'), data)
     assert.equal(organization.maxCuits, 5)
 
-    remote.status = 'authorized'
-    assert.deepEqual(await service.getSuscriptionData('org'), { maxCuits: 50, paymentRequired: false, cuitPrice: 7000 })
+    remote.new = 'authorized'
+    assert.deepEqual(await service.getSuscriptionData('org'), { ...data, maxCuits: 50, paymentRequired: false, hasSubscription: true })
     assert.equal(organization.maxCuits, 50)
     assert.equal('pendingMaxCuits' in organization, false)
 })
@@ -57,6 +93,7 @@ test('cambia el límite en el momento si la suscripción ya está autorizada', a
     await service.createSubscription(8, user)
     assert.equal(organization.maxCuits, 8)
     assert.equal('pendingMaxCuits' in organization, false)
+    assert.equal(count('create'), 0)
 })
 
 test('no sube el límite al modificar una suscripción pendiente o reemplazar una pausada', async () => {
@@ -70,29 +107,164 @@ test('no sube el límite al modificar una suscripción pendiente o reemplazar un
 
 test('habilita el límite pagado durante la prueba gratis', async () => {
     setup({ createdAt: new Date(), suscriptionId: 'sub', pendingMaxCuits: 10 }, 'pending')
-    assert.deepEqual(await service.getSuscriptionData('org'), { maxCuits: 5, paymentRequired: false, cuitPrice: 7000 })
-    remote.status = 'authorized'
-    assert.deepEqual(await service.getSuscriptionData('org'), { maxCuits: 10, paymentRequired: false, cuitPrice: 7000 })
-})
-
-test('una falla de Mercado Pago no bloquea el ingreso durante la prueba gratis', async () => {
-    setup({ createdAt: new Date(), suscriptionId: 'sub', pendingMaxCuits: 10 }, 'pending')
-    const { get } = mercadopago.preapproval
-    mercadopago.preapproval.get = async () => { throw new Error('sin conexión') }
-    try {
-        assert.deepEqual(await service.getSuscriptionData('org'), { maxCuits: 5, paymentRequired: false, cuitPrice: 7000 })
-    } finally {
-        mercadopago.preapproval.get = get
-    }
+    const before = await service.getSuscriptionData('org')
+    assert.deepEqual([before.maxCuits, before.paymentRequired, before.hasSubscription], [5, false, false])
+    remote.sub = 'authorized'
+    const after = await service.getSuscriptionData('org')
+    assert.deepEqual([after.maxCuits, after.paymentRequired, after.hasSubscription], [10, false, true])
 })
 
 test('cobra el mismo precio por cuit para cualquier cantidad', async () => {
     for (const amount of [1, 4, 5, 9, 10, 50]) {
-        setup()
-        await service.createSubscription(amount, user)
-        assert.equal(charged, amount * 7000)
+        for (const [overrides, status] of [[{}, null], [{ suscriptionId: 'sub' }, 'authorized']]) {
+            setup(overrides, status)
+            await service.createSubscription(amount, user)
+            assert.equal(calls.at(-1)[1].auto_recurring.transaction_amount, amount * 7000)
+        }
+    }
+})
+
+test('rechaza una cantidad inválida sin llamar a Mercado Pago', async () => {
+    for (const cuitAmount of [undefined, null, 0, -1, 1.5, 100, 'abc', '5', [5]]) {
         setup({ suscriptionId: 'sub' }, 'authorized')
-        await service.createSubscription(amount, user)
-        assert.equal(charged, amount * 7000)
+        const { status, data } = await subscribe({ cuitAmount })
+        assert.equal(status, 400)
+        assert.match(data.message, /entre 1 y 99/)
+        assert.equal(calls.length, 0)
+        assert.equal(organization.maxCuits, 5)
+    }
+})
+
+test('usa el correo de Mercado Pago que indicó el cliente y la organización como referencia', async () => {
+    setup()
+    assert.equal((await subscribe({ cuitAmount: 1, payerEmail: ' Pagos@Ejemplo.com ' })).status, 200)
+    const [, preference] = calls.at(-1)
+    assert.equal(preference.payer_email, 'pagos@ejemplo.com')
+    assert.equal(preference.external_reference, 'org')
+    assert.equal(organization.suscriptionEmail, 'pagos@ejemplo.com')
+
+    setup()
+    assert.equal((await subscribe({ cuitAmount: 1, payerEmail: 'pagos@' })).status, 400)
+    assert.equal((await subscribe({ cuitAmount: 1, payerEmail: { $ne: '' } })).status, 400)
+    assert.equal(calls.length, 0)
+})
+
+test('una suscripción pendiente se reemplaza solo si cambia el correo', async () => {
+    setup({ suscriptionId: 'sub' }, 'pending')
+    await subscribe({ cuitAmount: 2, payerEmail: 'ANA@ejemplo.com' })
+    assert.equal(count('create'), 0)
+    assert.equal(organization.suscriptionId, 'sub')
+
+    await subscribe({ cuitAmount: 2, payerEmail: 'pagos@ejemplo.com' })
+    assert.equal(remote.sub, 'cancelled')
+    assert.equal(organization.suscriptionId, 'new')
+})
+
+test('al volver a suscribirse cancela la pausada antes de crear otra', async () => {
+    setup({ suscriptionId: 'sub' }, 'paused')
+    await subscribe({ cuitAmount: 2 })
+    assert.deepEqual(calls.map(([call]) => call), ['get', 'update', 'create'])
+    assert.equal(remote.sub, 'cancelled')
+
+    setup({ suscriptionId: 'sub' }, 'paused')
+    const { update } = mercadopago.preapproval
+    mercadopago.preapproval.update = async () => { throw new Error('Cannot cancel') }
+    try {
+        assert.equal((await subscribe({ cuitAmount: 2 })).status, 500)
+        assert.equal(count('create'), 0)
+        assert.equal(organization.suscriptionId, 'sub')
+    } finally {
+        mercadopago.preapproval.update = update
+    }
+})
+
+test('crea una suscripción nueva si la anterior ya no existe en Mercado Pago', async () => {
+    setup({ suscriptionId: 'old' })
+    assert.equal((await service.getSuscriptionData('org')).paymentRequired, true)
+    assert.equal((await subscribe({ cuitAmount: 1 })).status, 200)
+    assert.equal(organization.suscriptionId, 'new')
+})
+
+test('detener corta el acceso en el momento y sin suscripción activa explica por qué no se puede', async () => {
+    setup({ suscriptionId: 'sub' }, 'authorized')
+    assert.equal((await invoice()).passed, true)
+    assert.equal((await stop()).status, 204)
+    assert.equal(remote.sub, 'paused')
+    assert.equal((await invoice()).status, 402)
+
+    for (const [overrides, status] of [[{ createdAt: new Date() }, null], [{ suscriptionId: 'sub' }, 'pending'], [{ suscriptionId: 'sub' }, 'paused']]) {
+        setup(overrides, status)
+        const response = await stop()
+        assert.equal(response.status, 400)
+        assert.match(response.data.message, /No tenés una suscripción activa/)
+        assert.equal(count('update'), 0)
+    }
+})
+
+test('los errores de Mercado Pago no llegan al usuario', async () => {
+    setup({ suscriptionId: 'sub' }, 'authorized')
+    down = true
+    for (const response of [await subscribe({ cuitAmount: 1 }), await stop()]) {
+        assert.equal(response.status, 500)
+        assert.match(response.data.message, /^No se pudo/)
+    }
+})
+
+test('solo se factura en la prueba, con cuenta gratuita o con la suscripción autorizada', async () => {
+    for (const [overrides, status, allowed] of [
+        [{ createdAt: new Date() }, null, true],
+        [{ freeAccount: true }, null, true],
+        [{ suscriptionId: 'sub' }, 'authorized', true],
+        [{}, null, false],
+        [{ suscriptionId: 'sub' }, 'pending', false],
+        [{ suscriptionId: 'sub' }, 'paused', false],
+        [{ suscriptionId: 'sub' }, 'cancelled', false],
+    ]) {
+        setup(overrides, status)
+        const response = await invoice()
+        assert.equal(response.passed, allowed, `${JSON.stringify(overrides)} ${status}`)
+        assert.equal(response.status, allowed ? 200 : 402)
+    }
+})
+
+test('al facturar solo reutiliza un estado autorizado reciente', async () => {
+    setup({ suscriptionId: 'sub' }, 'authorized')
+    await invoice()
+    await invoice()
+    assert.equal(count('get'), 1)
+
+    remote.sub = 'paused'
+    organization.suscriptionCheckedAt = new Date(Date.now() - 11 * MINUTE)
+    assert.equal((await invoice()).status, 402)
+    // Al volver de pagar no hay que esperar
+    remote.sub = 'authorized'
+    assert.equal((await invoice()).passed, true)
+})
+
+test('una falla de Mercado Pago no deja afuera a quien venía pagando', async () => {
+    const old = new Date('2020-01-01')
+    for (const [suscriptionStatus, allowed] of [['authorized', true], [undefined, true], ['paused', false], ['pending', false]]) {
+        setup({ suscriptionId: 'sub', suscriptionStatus, suscriptionCheckedAt: old })
+        down = true
+        assert.equal((await service.getSuscriptionData('org')).paymentRequired, !allowed)
+        assert.equal((await invoice()).passed, allowed)
+    }
+    setup({ createdAt: new Date(), suscriptionId: 'sub', suscriptionStatus: 'pending', pendingMaxCuits: 10 }, 'pending')
+    down = true
+    const { maxCuits, paymentRequired } = await service.getSuscriptionData('org')
+    assert.deepEqual([maxCuits, paymentRequired], [5, false])
+})
+
+test('si Mercado Pago no responde, deja de esperar', async () => {
+    setup({ suscriptionId: 'sub', suscriptionStatus: 'authorized' }, 'authorized')
+    const { get } = mercadopago.preapproval
+    const { setTimeout: realSetTimeout } = globalThis
+    mercadopago.preapproval.get = () => new Promise(() => {})
+    globalThis.setTimeout = (callback) => realSetTimeout(callback, 5)
+    try {
+        assert.equal((await service.getSuscriptionData('org')).paymentRequired, false)
+    } finally {
+        globalThis.setTimeout = realSetTimeout
+        mercadopago.preapproval.get = get
     }
 })

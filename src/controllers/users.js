@@ -81,7 +81,12 @@ class UserController {
         const organizationStatus = await paymentService.getSuscriptionData(user.organization)
         res.send({user: toPublicUser(user), token: util.generateJwtToken({ id: user._id }), ...organizationStatus});
       } catch (err) {
-        res.status(500).json({message: err.message})
+        // El frontend solo cierra la sesión con un 401
+        if(err === 'JWT_ERROR') {
+          return res.status(401).json({message: 'Sesión inválida'})
+        }
+        console.error(err.message)
+        res.status(500).json({message: 'No se pudieron cargar tus datos'})
       }
     }
 }
