@@ -56,6 +56,7 @@ router.get('/organizations/:organizationId/cuits/:id/invoiceDesign',getUser, Cui
 router.put('/organizations/:organizationId/cuits/:id/invoiceDesign',getUser, CuitController.updateInvoiceDesign)
 router.post('/organizations/:organizationId/cuits/:id/invoiceDesign/preview',getUser, CuitController.previewInvoiceDesign)
 
+router.post('/organizations/:organizationId/cuits/:id/delegation',getUser, CuitController.requestDelegation)
 router.get('/organizations/:organizationId/cuits/:id/login',getUser, AFIPController.getCMSToken)
 
 router.post('/organizations/:organizationId/cuits/:id/invoices',getUser, InvoiceController.createInvoice)

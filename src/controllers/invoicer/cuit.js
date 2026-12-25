@@ -5,6 +5,8 @@ import errors from 'common-errors'
 import { createSamplePdf, parseInvoiceDesign } from '../../services/invoiceDesign';
 import { getMessage } from './sales';
 
+const isValidCuit = (cuit) => /^\d{11}$/.test(String(cuit).replace(/-/g, ''))
+
 const sendDesignError = (res, err, fallbackMessage) => {
     if(err instanceof errors.NotFoundError) {
         return res.status(404).json({message: getMessage(err)})
@@ -36,7 +38,7 @@ class CuitController {
             if(!delegated && !(certificate && privateKey)) {
                 return res.status(400).json({message: 'Adjuntá el certificado y la clave privada'})
             }
-            if(delegated && !/^\d{11}$/.test(String(cuit).replace(/-/g, ''))) {
+            if(delegated && !isValidCuit(cuit)) {
                 return res.status(400).json({message: 'Ingresá un CUIT o CUIL válido (XX-XXXXXXXX-X)'})
             }
             if(delegated && !isDelegationConfigured()) {
@@ -103,6 +105,26 @@ class CuitController {
                 return res.status(404).json({message: err.message })
             }
             return res.status(500).json({message: 'No se pudo eliminar el cuit'})
+        }
+    }
+    static async requestDelegation(req, res) {
+        try {
+            const {organization} = res.locals.user
+            const {id} = req.params
+            if(!isDelegationConfigured()) {
+                return res.status(503).json({message: 'La conexión por delegación no está disponible por el momento'})
+            }
+            const {cuit} = await CuitService.one(organization, id)
+            if(!isValidCuit(cuit)) {
+                return res.status(400).json({message: 'El número de este CUIT no es válido. Escribinos por WhatsApp para corregirlo'})
+            }
+            return res.status(200).json(await CuitService.requestDelegation(organization, id))
+        } catch (err) {
+            if(err instanceof errors.NotFoundError) {
+                return res.status(404).json({message: getMessage(err)})
+            }
+            console.error(err.message)
+            return res.status(500).json({message: 'No se pudo pedir el cambio a delegación'})
         }
     }
     static async getInvoiceDesign(req, res) {

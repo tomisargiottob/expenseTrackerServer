@@ -31,6 +31,11 @@ class CuitService {
             throw new errors.NotFoundError('Cuit no registrado para el usuario')
         }
     }
+    // Solo registra el pedido: el CUIT sigue con su certificado hasta que se aprueba. Ver scripts/approveDelegation.js
+    static async requestDelegation(organization, _id) {
+        await Cuit.updateOne({organization, _id, delegated: {$ne: true}, delegationRequestedAt: null}, {delegationRequestedAt: new Date()})
+        return this.one(organization, _id)
+    }
     static async create(cuitData) {
         const existentCuit = await Cuit.find({organization: cuitData.organization, cuit: cuitData.cuit})
         if(existentCuit.length) {

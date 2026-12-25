@@ -5,45 +5,32 @@
 //    Sin este control, cualquiera podría facturar a nombre de otro cliente que ya nos delegó.
 // 2. Aceptar la delegación en ARCA, en "Aceptación de Designación".
 //
+// Un CUIT con certificado propio lo sigue usando hasta que se aprueba.
+//
 // Ver las pendientes: npm run approve-delegation
 // Aprobar una:        npm run approve-delegation -- --cuit 20111111112 --email cliente@ejemplo.com
 import mongoose from 'mongoose'
 import '../src/dbConnect'
-import cuitModel from '../src/models/invoicer/Cuit'
-import userModel from '../src/models/User'
+import { approveDelegation, getPendingDelegations } from '../src/services/delegationApproval'
 
 const args = process.argv.slice(2)
 const option = (name) => {
     const index = args.indexOf(`--${name}`)
     return index === -1 ? '' : (args[index + 1] || '').trim()
 }
-const onlyDigits = (text) => text.replace(/\D/g, '')
 
-const cuit = onlyDigits(option('cuit'))
-const email = option('email').toLowerCase()
-
-const getPending = async () => {
-    const cuits = await cuitModel.find({ delegated: true, delegationApprovedAt: null }).select('cuit fullname organization')
-    const users = await userModel.find({ organization: { $in: cuits.map(({ organization }) => organization) } }).select('email organization')
-    return cuits.map((item) => ({
-        id: item._id,
-        cuit: item.cuit,
-        fullname: item.fullname,
-        emails: users.filter(({ organization }) => organization === item.organization).map((user) => user.email.toLowerCase()),
-    }))
-}
+const cuit = option('cuit').replace(/\D/g, '')
+const email = option('email')
 
 try {
-    const pending = await getPending()
     if (!cuit && !email) {
+        const pending = await getPendingDelegations()
         console.log(pending.length ? 'Delegaciones sin aprobar:' : 'No hay delegaciones sin aprobar')
-        pending.forEach((item) => console.log(`${item.cuit}  ${item.fullname}  ${item.emails.join(', ')}`))
+        pending.forEach((item) => console.log(`${item.cuit}  ${item.fullname}  ${item.emails.join(', ')}${item.hasCertificate ? '  (pasa de certificado propio a delegación)' : ''}`))
     } else if (cuit.length !== 11 || !email) {
         throw new Error('Indicá --cuit con los 11 dígitos y --email con el correo de la cuenta')
     } else {
-        const found = pending.find((item) => onlyDigits(item.cuit) === cuit && item.emails.includes(email))
-        if (!found) throw new Error('Esa cuenta no tiene ese CUIT sin aprobar')
-        await cuitModel.updateOne({ _id: found.id }, { delegationApprovedAt: new Date() })
+        const found = await approveDelegation(cuit, email)
         console.log(`Listo: ${email} ya puede facturar con ${found.cuit} (${found.fullname})`)
     }
 } catch (err) {

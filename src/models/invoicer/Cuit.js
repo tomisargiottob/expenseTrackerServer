@@ -64,6 +64,10 @@ const cuitSchema = new mongoose.Schema({
     delegationApprovedAt: {
         type: Date,
     },
+    // Tiene certificado propio y pidió pasarse a la delegación. Lo sigue usando hasta que la aprobemos
+    delegationRequestedAt: {
+        type: Date,
+    },
     certificate: {
         type: String,
         required() { return !this.delegated },

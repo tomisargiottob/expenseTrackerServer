@@ -10,7 +10,9 @@ import cuitModel from '../src/models/invoicer/Cuit'
 import cuitTokenModel from '../src/models/invoicer/CuitTokens'
 import delegatedTicketModel from '../src/models/invoicer/DelegatedTicket'
 import organizationModel from '../src/models/Organization'
+import userModel from '../src/models/User'
 import { getDelegatedTicket } from '../src/services/delegatedTicket'
+import { approveDelegation } from '../src/services/delegationApproval'
 
 const MINUTE = 60 * 1000
 const minutesAgo = (minutes) => new Date(Date.now() - minutes * MINUTE)
@@ -126,6 +128,60 @@ test('a CUIT with its own certificate keeps its own ticket', async () => {
     setup({ delegated: false })
     assert.deepEqual(await new AFIPService().login('cuit', 'org'), { token: 'own', sign: 'own-sign' })
     assert.equal(logins, 0)
+})
+
+test('asking to switch to delegation keeps the certificate working until it is approved', async () => {
+    setup({ delegated: false })
+    const updates = []
+    const { findOne, updateOne } = cuitModel
+    cuitModel.findOne = () => {
+        const found = Promise.resolve(cuit && { ...cuit, toJSON: () => ({ ...cuit }) })
+        found.select = () => found
+        return found
+    }
+    cuitModel.updateOne = async (filter, update) => { updates.push([filter, update]) }
+    try {
+        const request = () => call(CuitController.requestDelegation, { params: { id: 'cuit' }, body: { delegated: true, delegationApprovedAt: new Date() } })
+        assert.equal((await request()).statusCode, 200)
+        const [filter, update] = updates[0]
+        assert.equal(filter.organization, 'org')
+        assert.deepEqual(filter.delegated, { $ne: true })
+        assert.deepEqual(Object.keys(update), ['delegationRequestedAt'])
+
+        cuit.delegationRequestedAt = new Date()
+        assert.equal((await new AFIPService().login('cuit', 'org')).token, 'own')
+
+        cuit.cuit = '20-1-2'
+        assert.equal((await request()).statusCode, 400)
+        cuit = null
+        assert.equal((await request()).statusCode, 404)
+        delete process.env.ARCA_PRIVATE_KEY
+        assert.equal((await request()).statusCode, 503)
+        assert.equal(updates.length, 1)
+    } finally {
+        Object.assign(cuitModel, { findOne, updateOne })
+    }
+})
+
+test('approving needs the CUIT and an email of its own account', async () => {
+    const { find, updateOne } = cuitModel
+    const updates = []
+    cuitModel.find = () => ({ select: async () => [{ _id: 'cuit', cuit: '20-11111111-2', fullname: 'Ana', organization: 'org', delegated: false }] })
+    userModel.find = () => ({ select: async () => [{ email: 'Ana@example.com', organization: 'org' }, { email: 'otro@example.com', organization: 'other' }] })
+    cuitModel.updateOne = async (...args) => { updates.push(args) }
+    try {
+        await assert.rejects(approveDelegation('20111111112', 'otro@example.com'), /no tiene ese CUIT/)
+        await assert.rejects(approveDelegation('20222222223', 'ana@example.com'), /no tiene ese CUIT/)
+        assert.equal(updates.length, 0)
+        assert.equal((await approveDelegation('20111111112', 'ana@example.com')).hasCertificate, true)
+        const [filter, { $set, $unset }] = updates[0]
+        assert.deepEqual(filter, { _id: 'cuit' })
+        assert.equal($set.delegated, true)
+        assert.ok($set.delegationApprovedAt instanceof Date)
+        assert.deepEqual($unset, { delegationRequestedAt: 1 })
+    } finally {
+        Object.assign(cuitModel, { find, updateOne })
+    }
 })
 
 test('reuses a recent ticket and renews an old one', async () => {
