@@ -7,6 +7,8 @@ import { getVatTypes, roundDecimals, vatRates } from '../utils/invoiceTotals'
 export const ORIGINAL = ['ORIGINAL']
 export const ALL_COPIES = ['ORIGINAL', 'DUPLICADO', 'TRIPLICADO']
 
+const LOGO_SIZE = [200, 60]
+
 const QR_URL = 'https://www.arca.gob.ar/fe/qr/'
 
 const registerTypeLabels = {
@@ -62,15 +64,29 @@ const thinLines = { hLineWidth: () => 0.75, vLineWidth: () => 0.75 }
 
 const box = (content) => ({ table: { widths: ['*'], body: [[content]] }, layout: { ...paddings, ...thinLines } })
 
-const getHeader = (invoice, cuit) => ({
+// La mitad de lo que queda en la hoja. Con '*', una palabra larga ensancharía la columna y dejaría
+// los datos fiscales afuera
+const HEADER_COLUMN = 222
+
+// Lo que agrega el usuario. La razón social va siempre: es obligatoria
+const getContact = ({ phone, email, website }) => [['Teléfono', phone], ['Correo', email], ['Web', website]]
+    .filter(([, value]) => toPrintable(value))
+    .map(([label, value]) => field(label, toPrintable(value)))
+
+const getHeader = (invoice, cuit, design) => ({
     table: {
-        widths: ['*', 44, '*'],
+        widths: [HEADER_COLUMN, 44, HEADER_COLUMN],
         body: [[
             {
                 stack: [
+                    ...(design.logo ? [{ image: design.logo, fit: LOGO_SIZE, alignment: 'center', margin: [0, 0, 0, 6] }] : []),
                     { text: toPrintable(cuit.fullname), style: 'title' },
+                    ...(toPrintable(design.tradeName)
+                        ? [{ text: toPrintable(design.tradeName), fontSize: 10, alignment: 'center', margin: [0, -4, 0, 8] }]
+                        : []),
                     field('Domicilio comercial', toPrintable(cuit.address)),
                     field('Condición frente al IVA', registerTypeLabels[cuit.registerType]),
+                    ...getContact(design),
                 ],
             },
             {
@@ -86,7 +102,7 @@ const getHeader = (invoice, cuit) => ({
                     field('Comprobante N°', formatInvoiceNumber(invoice.number, cuit)),
                     field('Fecha de emisión', convertDateToDDMMAAAASeparated(invoice.date)),
                     field('CUIT', cuit.cuit),
-                    field('Ingresos Brutos', cuit.cuit),
+                    field('Ingresos Brutos', toPrintable(design.grossIncome) || cuit.cuit),
                     field('Inicio de actividades', convertDateToDDMMAAAASeparated(cuit.initAct)),
                 ],
             },
@@ -219,22 +235,39 @@ const getFooter = (invoice, qrText) => {
     }
 }
 
+const getFooterNote = ({ footerNote = '' }) => {
+    const lines = footerNote.split('\n').map(toPrintable)
+    return lines.some(Boolean) ? [{ text: lines.join('\n'), fontSize: 8, lineHeight: 1.2, margin: [0, 10, 0, 0] }] : []
+}
+
+// En el margen inferior de cada hoja: no le quita lugar al comprobante
+const getCredit = (invoice) => ({
+    text: `${isCreditNote(invoice) ? 'Nota de crédito hecha' : 'Factura hecha'} con Facturama.com.ar`,
+    link: 'https://facturama.com.ar',
+    fontSize: 6,
+    color: '#667085',
+    alignment: 'center',
+    margin: [0, 10, 0, 0],
+})
+
 export const getInvoiceDefinition = (invoice, cuit, copies = ORIGINAL) => {
+    const design = cuit.invoiceDesign || {}
     const qrText = getQrText(invoice, cuit)
     return {
         pageSize: 'A4',
         pageMargins: [28, 28, 28, 28],
         defaultStyle: { font: 'Helvetica', fontSize: 9 },
         styles: { title: { fontSize: 14, bold: true, alignment: 'center', margin: [0, 0, 0, 8] } },
+        footer: getCredit(invoice),
         content: copies.map((copy, index) => ({
             stack: [
                 box({ text: copy, bold: true, fontSize: 12, alignment: 'center' }),
-                getHeader(invoice, cuit),
+                getHeader(invoice, cuit, design),
                 getPeriod(invoice),
                 getRecipient(invoice, cuit),
                 getItems(invoice),
-                // Los totales, el CAE y el QR no se separan entre dos hojas
-                { unbreakable: true, stack: [box(getTotals(invoice, cuit)), getFooter(invoice, qrText)] },
+                // Los totales, el CAE, el QR y la nota no se separan entre dos hojas
+                { unbreakable: true, stack: [box(getTotals(invoice, cuit)), getFooter(invoice, qrText), ...getFooterNote(design)] },
             ],
             ...(index > 0 && { pageBreak: 'before' }),
         })),

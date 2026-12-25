@@ -55,6 +55,10 @@ router.delete('/organizations/:organizationId/suscription', getUser, paymentCont
 router.get('/organizations/:organizationId/cuits/:id',getUser, CuitController.getCuit)
 router.delete('/organizations/:organizationId/cuits/:id',getUser, CuitController.removeCuit)
 
+router.get('/organizations/:organizationId/cuits/:id/invoiceDesign',getUser, CuitController.getInvoiceDesign)
+router.put('/organizations/:organizationId/cuits/:id/invoiceDesign',getUser, CuitController.updateInvoiceDesign)
+router.post('/organizations/:organizationId/cuits/:id/invoiceDesign/preview',getUser, CuitController.previewInvoiceDesign)
+
 router.get('/organizations/:organizationId/cuits/:id/login',getUser, AFIPController.getCMSToken)
 
 router.post('/organizations/:organizationId/cuits/:id/invoices',getUser, InvoiceController.createInvoice)

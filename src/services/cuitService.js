@@ -18,6 +18,19 @@ class CuitService {
         })
         return parsedCuits
     }
+    static async getInvoiceDesign(organization, _id) {
+        const cuit = await Cuit.findOne({organization, _id}).select('invoiceDesign')
+        if(!cuit) {
+            throw new errors.NotFoundError('Cuit no registrado para el usuario')
+        }
+        return cuit.toJSON().invoiceDesign || {}
+    }
+    static async updateInvoiceDesign(organization, _id, invoiceDesign) {
+        const { matchedCount } = await Cuit.updateOne({organization, _id}, {invoiceDesign})
+        if(!matchedCount) {
+            throw new errors.NotFoundError('Cuit no registrado para el usuario')
+        }
+    }
     static async create(cuitData) {
         const existentCuit = await Cuit.find({organization: cuitData.organization, cuit: cuitData.cuit})
         if(existentCuit.length) {

@@ -2,6 +2,19 @@ import organizationModel from '../../models/Organization';
 import CuitService from '../../services/cuitService';
 import { isDelegationConfigured } from '../../services/delegatedTicket';
 import errors from 'common-errors'
+import { createSamplePdf, parseInvoiceDesign } from '../../services/invoiceDesign';
+import { getMessage } from './sales';
+
+const sendDesignError = (res, err, fallbackMessage) => {
+    if(err instanceof errors.NotFoundError) {
+        return res.status(404).json({message: getMessage(err)})
+    }
+    if(err instanceof errors.ValidationError) {
+        return res.status(400).json({message: err.message})
+    }
+    console.error(err)
+    return res.status(500).json({message: fallbackMessage})
+}
 
 class CuitController {
     static async addCuit(req, res) {
@@ -90,6 +103,34 @@ class CuitController {
                 return res.status(404).json({message: err.message })
             }
             return res.status(500).json({message: 'No se pudo eliminar el cuit'})
+        }
+    }
+    static async getInvoiceDesign(req, res) {
+        try {
+            return res.status(200).json(await CuitService.getInvoiceDesign(res.locals.user.organization, req.params.id))
+        } catch (err) {
+            return sendDesignError(res, err, 'No se pudo cargar el diseño de factura')
+        }
+    }
+    static async updateInvoiceDesign(req, res) {
+        try {
+            const {organization} = res.locals.user
+            const design = parseInvoiceDesign(req.body)
+            // Si el logo no se puede dibujar, falla acá y no en cada factura que se descargue o envíe
+            await createSamplePdf(await CuitService.one(organization, req.params.id), design)
+            await CuitService.updateInvoiceDesign(organization, req.params.id, design)
+            return res.status(200).json(design)
+        } catch (err) {
+            return sendDesignError(res, err, 'No se pudo guardar el diseño de factura')
+        }
+    }
+    static async previewInvoiceDesign(req, res) {
+        try {
+            const design = parseInvoiceDesign(req.body)
+            const pdf = await createSamplePdf(await CuitService.one(res.locals.user.organization, req.params.id), design)
+            return res.type('pdf').send(pdf)
+        } catch (err) {
+            return sendDesignError(res, err, 'No se pudo generar el ejemplo')
         }
     }
 }

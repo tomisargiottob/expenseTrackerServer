@@ -29,7 +29,8 @@ class InvoiceDeliveryService {
         if (invoice.version === 'v1') {
             throw new errors.ValidationError('Este comprobante es de una versión anterior. Descargalo desde la aplicación')
         }
-        return { invoice, cuit }
+        const invoiceDesign = await CuitService.getInvoiceDesign(organization, cuitId)
+        return { invoice, cuit: { ...cuit, invoiceDesign } }
     }
 
     static async getPdf(organization, cuitId, invoiceId) {

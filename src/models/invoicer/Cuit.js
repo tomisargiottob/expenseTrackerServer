@@ -1,5 +1,16 @@
 import mongoose from 'mongoose'
 
+// Lo que el usuario agrega a sus comprobantes. Ver services/invoiceDesign.js
+const invoiceDesignSchema = new mongoose.Schema({
+    logo: String, // data:image/jpeg;base64,...
+    tradeName: String,
+    phone: String,
+    email: String,
+    website: String,
+    grossIncome: String,
+    footerNote: String,
+}, { _id: false })
+
 const cuitSchema = new mongoose.Schema({ 
     fullname : {
         type : String,
@@ -60,7 +71,12 @@ const cuitSchema = new mongoose.Schema({
     privateKey: {
         type: String,
         required() { return !this.delegated },
-    }
+    },
+    // Hay que pedirlo aparte: con el logo pesa demasiado para el resto de las consultas
+    invoiceDesign: {
+        type: invoiceDesignSchema,
+        select: false,
+    },
 })
 
 const cuitModel = mongoose.model('Cuits' , cuitSchema)
