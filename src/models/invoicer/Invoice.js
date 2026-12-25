@@ -103,6 +103,8 @@ const invoiceSchema = new mongoose.Schema({
 }, {timestamps: true})
 
 invoiceSchema.index({'saleOrder.orderId': 1}, {sparse: true})
+// Listado y búsqueda de las facturas de un CUIT, de la más nueva a la más vieja
+invoiceSchema.index({cuit: 1, createdAt: -1})
 
 const invoiceModel = mongoose.model('Invoices' , invoiceSchema)
 
