@@ -21,7 +21,7 @@ class PaymentService {
             payer_email: user.email,
             reason: `Suscripcion de ${amount} cuits`,
             external_reference: "",
-            back_url: "https://www.app.facturama.com.ar/",
+            back_url: "https://app.facturama.com.ar/",
             auto_recurring: {
               frequency: 1,
               frequency_type: "months",
