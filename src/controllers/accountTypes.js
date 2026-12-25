@@ -62,7 +62,7 @@ class AccountTypesController {
     }
     static async updateAccountType (req, res) {
       try {
-        await AccountType.findOneAndUpdate({_id : req.params.id, organization: req.params.organizationId} , req.body)
+        await AccountType.findOneAndUpdate({_id : req.params.id, organization: req.params.organizationId} , {$set: {...req.body, organization: req.params.organizationId}})
         res.send("Account type Updated Successfully");
       } catch (error) {
         res.status(500).json(error);

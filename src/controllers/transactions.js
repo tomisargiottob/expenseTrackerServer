@@ -40,7 +40,7 @@ class TransactionController {
   }
   static async updateTransaction (req, res) {
     try {
-      await Transaction.findOneAndUpdate({_id : req.params.id, organization: req.params.organizationId} , req.body)
+      await Transaction.findOneAndUpdate({_id : req.params.id, organization: req.params.organizationId} , {$set: {...req.body, organization: req.params.organizationId}})
       res.send("Transaction Updated Successfully");
     } catch (error) {
       res.status(500).json(error);
@@ -48,7 +48,7 @@ class TransactionController {
   }
   static async createTransaction (req, res) {
     try {
-      const newtransaction = new Transaction(req.body);
+      const newtransaction = new Transaction({...req.body, organization: req.params.organizationId});
       await newtransaction.save();
       res.send("Transaction Added Successfully");
     } catch (error) {
