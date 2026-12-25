@@ -6,9 +6,28 @@ const organizationSchema = new mongoose.Schema({
     type: String,
     required: false,
   },
+  // Último estado que informó Mercado Pago, para no depender de que responda
+  suscriptionStatus: {
+    type: String,
+    required: false,
+  },
+  suscriptionCheckedAt: {
+    type: Date,
+    required: false,
+  },
+  // Correo de la cuenta de Mercado Pago que paga. Puede no ser el de la cuenta de Facturama
+  suscriptionEmail: {
+    type: String,
+    required: false,
+  },
   maxCuits: {
     type: Number,
     required: true,
+  },
+  // Cantidad elegida que todavía no se habilitó porque falta autorizar el pago
+  pendingMaxCuits: {
+    type: Number,
+    required: false,
   },
   freeAccount: {
     type: Boolean,

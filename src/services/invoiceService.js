@@ -23,7 +23,7 @@ class InvoiceService {
     static async one(id, cuitId) {
         const invoice = await invoiceModel.findOne({_id:id, cuit: cuitId})
         if(!invoice) {
-            throw new errors.NotFoundError('Invoice not found')
+            throw new errors.NotFoundError('Factura no encontrada')
         }
         return invoice.toJSON()
     }

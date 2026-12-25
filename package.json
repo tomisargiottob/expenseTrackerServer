@@ -11,12 +11,16 @@
   "scripts": {
     "server": "nodemon --experimental-specifier-resolution=node src/server.js",
     "dev": "concurrently \"npm run server\" \"npm run client\"",
+    "test": "node --experimental-specifier-resolution=node --test test",
+    "check-delegation": "node --experimental-specifier-resolution=node scripts/checkDelegation.js",
+    "approve-delegation": "node --experimental-specifier-resolution=node scripts/approveDelegation.js",
     "start": "npx migrate-mongo up && node --experimental-specifier-resolution=node src/server.js",
     "heroku-postbuild": "NPM_CONFIG_PRODUCTION=false npm install --prefix client && npm run build --prefix client"
   },
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "axios": "^0.27.2",
     "bcryptjs": "^2.4.3",
     "common-errors": "^1.2.0",
     "cors": "^2.8.5",
@@ -32,7 +36,7 @@
     "node-rsa": "^1.1.1",
     "nodemailer": "^6.9.1",
     "nodemon": "^2.0.16",
-    "pdf-creator-node": "^2.3.5",
+    "pdfmake": "0.2.12",
     "pino": "^8.11.0",
     "soap": "^1.0.0",
     "xml2js": "^0.4.23"

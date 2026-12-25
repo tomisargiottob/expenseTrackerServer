@@ -1,6 +1,22 @@
 import organizationModel from '../../models/Organization';
 import CuitService from '../../services/cuitService';
+import { isDelegationConfigured } from '../../services/delegatedTicket';
 import errors from 'common-errors'
+import { createSamplePdf, parseInvoiceDesign } from '../../services/invoiceDesign';
+import { getMessage } from './sales';
+
+const isValidCuit = (cuit) => /^\d{11}$/.test(String(cuit).replace(/-/g, ''))
+
+const sendDesignError = (res, err, fallbackMessage) => {
+    if(err instanceof errors.NotFoundError) {
+        return res.status(404).json({message: getMessage(err)})
+    }
+    if(err instanceof errors.ValidationError) {
+        return res.status(400).json({message: err.message})
+    }
+    console.error(err)
+    return res.status(500).json({message: fallbackMessage})
+}
 
 class CuitController {
     static async addCuit(req, res) {
@@ -17,6 +33,17 @@ class CuitController {
                 staticVat,
                 vat,
             } = req.body;
+            // Sin certificado propio, el CUIT se conecta por delegación
+            const delegated = !certificate && !privateKey
+            if(!delegated && !(certificate && privateKey)) {
+                return res.status(400).json({message: 'Adjuntá el certificado y la clave privada'})
+            }
+            if(delegated && !isValidCuit(cuit)) {
+                return res.status(400).json({message: 'Ingresá un CUIT o CUIL válido (XX-XXXXXXXX-X)'})
+            }
+            if(delegated && !isDelegationConfigured()) {
+                return res.status(503).json({message: 'La conexión por delegación no está disponible por el momento'})
+            }
             const cuits = await CuitService.count(res.locals.user.organization)
             const organization = await organizationModel.findById(res.locals.user.organization)
             if(cuits + 1 > organization.maxCuits && !organization.freeAccount) {
@@ -30,18 +57,19 @@ class CuitController {
                 initAct,
                 registerType,
                 salePoint,
+                delegated,
                 certificate,
                 privateKey,
                 staticVat,
                 vat,
             })
-            return res.status(200).json({message: 'Cuit successfully added'})
+            return res.status(200).json({message: 'Cuit agregado correctamente'})
         } catch (err) {
             console.log(err)
             if(err instanceof errors.AlreadyInUseError) {
                 return res.status(400).json({message: err.message})
             }
-            return res.status(500).json({message: 'Could not add cuit to user'})
+            return res.status(500).json({message: 'No se pudo agregar el cuit'})
         }
     }
     static async getAllCuits(req, res) {
@@ -50,7 +78,7 @@ class CuitController {
             return res.status(200).json(cuits)
         } catch (err) {
             console.log(err)
-            return res.status(500).json({message: 'Could not find user cuits'})
+            return res.status(500).json({message: 'No se pudieron obtener los cuits'})
         }
     }
     static async getCuit(req,res) {
@@ -63,20 +91,68 @@ class CuitController {
             if(err instanceof errors.NotFoundError) {
                 return res.status(404).json({message: err.message })
             }
-            return res.status(500).json({message: 'Could not search cuit to user'})
+            return res.status(500).json({message: 'No se pudo buscar el cuit'})
         }
     }
     static async removeCuit(req,res) {
         try {
             const {id} = req.params
             await CuitService.delete(res.locals.user.organization, id)
-            return res.status(204).json({message: 'Cuit successfully removed'})
+            return res.status(204).json({message: 'Cuit eliminado correctamente'})
         } catch (err) {
             console.log(err)
             if(err instanceof errors.NotFoundError) {
                 return res.status(404).json({message: err.message })
             }
-            return res.status(500).json({message: 'Could not remove cuit from user'})
+            return res.status(500).json({message: 'No se pudo eliminar el cuit'})
+        }
+    }
+    static async requestDelegation(req, res) {
+        try {
+            const {organization} = res.locals.user
+            const {id} = req.params
+            if(!isDelegationConfigured()) {
+                return res.status(503).json({message: 'La conexión por delegación no está disponible por el momento'})
+            }
+            const {cuit} = await CuitService.one(organization, id)
+            if(!isValidCuit(cuit)) {
+                return res.status(400).json({message: 'El número de este CUIT no es válido. Escribinos por WhatsApp para corregirlo'})
+            }
+            return res.status(200).json(await CuitService.requestDelegation(organization, id))
+        } catch (err) {
+            if(err instanceof errors.NotFoundError) {
+                return res.status(404).json({message: getMessage(err)})
+            }
+            console.error(err.message)
+            return res.status(500).json({message: 'No se pudo pedir el cambio a delegación'})
+        }
+    }
+    static async getInvoiceDesign(req, res) {
+        try {
+            return res.status(200).json(await CuitService.getInvoiceDesign(res.locals.user.organization, req.params.id))
+        } catch (err) {
+            return sendDesignError(res, err, 'No se pudo cargar el diseño de factura')
+        }
+    }
+    static async updateInvoiceDesign(req, res) {
+        try {
+            const {organization} = res.locals.user
+            const design = parseInvoiceDesign(req.body)
+            // Si el logo no se puede dibujar, falla acá y no en cada factura que se descargue o envíe
+            await createSamplePdf(await CuitService.one(organization, req.params.id), design)
+            await CuitService.updateInvoiceDesign(organization, req.params.id, design)
+            return res.status(200).json(design)
+        } catch (err) {
+            return sendDesignError(res, err, 'No se pudo guardar el diseño de factura')
+        }
+    }
+    static async previewInvoiceDesign(req, res) {
+        try {
+            const design = parseInvoiceDesign(req.body)
+            const pdf = await createSamplePdf(await CuitService.one(res.locals.user.organization, req.params.id), design)
+            return res.type('pdf').send(pdf)
+        } catch (err) {
+            return sendDesignError(res, err, 'No se pudo generar el ejemplo')
         }
     }
 }

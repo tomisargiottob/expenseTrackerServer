@@ -40,6 +40,10 @@ const invoiceSchema = new mongoose.Schema({
         type: String,
         required: false,       
     },
+    destinataryVatCondition: {
+        type: Number,
+        required: false,
+    },
     items: [{
         description: {
             type: String,
@@ -71,10 +75,34 @@ const invoiceSchema = new mongoose.Schema({
     caeExpirationDate: {
         type: String,
     },
+    // Número de la factura que acredita una nota de crédito
+    asociatedInvoice: {
+        type: Number,
+        required: false,
+    },
+    // Último correo al que se envió el comprobante y cuándo
+    mailTo: {
+        type: String,
+    },
+    mailSentAt: {
+        type: Date,
+    },
     version: {
         type: String
-    }
+    },
+    // Venta de la que salió la factura. En Mercado Libre, orderId es el carrito si la compra tiene uno
+    saleOrder: {
+        type: new mongoose.Schema({ channel: String, accountId: String, orderId: String, number: Number }, { _id: false }),
+        required: false,
+    },
+    // Impide facturar dos veces la misma venta. Se quita si AFIP rechaza la factura
+    saleKey: {
+        type: String,
+        index: { unique: true, sparse: true },
+    },
 }, {timestamps: true})
+
+invoiceSchema.index({'saleOrder.orderId': 1}, {sparse: true})
 
 const invoiceModel = mongoose.model('Invoices' , invoiceSchema)
 

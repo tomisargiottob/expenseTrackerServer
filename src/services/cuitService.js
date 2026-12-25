@@ -2,6 +2,7 @@ import Cuit from '../models/invoicer/Cuit';
 import errors from 'common-errors'
 import Invoice from "../models/invoicer/Invoice";
 import Balance from '../models/invoicer/Balance';
+import SalesAccount from '../models/invoicer/SalesAccount';
 class CuitService {
     static async one(organization, _id) {
         const cuit = await Cuit.findOne({organization, _id}).select({certificate: 0, privateKey: 0})
@@ -17,10 +18,28 @@ class CuitService {
         })
         return parsedCuits
     }
+    static async getInvoiceDesign(organization, _id) {
+        const cuit = await Cuit.findOne({organization, _id}).select('invoiceDesign')
+        if(!cuit) {
+            throw new errors.NotFoundError('Cuit no registrado para el usuario')
+        }
+        return cuit.toJSON().invoiceDesign || {}
+    }
+    static async updateInvoiceDesign(organization, _id, invoiceDesign) {
+        const { matchedCount } = await Cuit.updateOne({organization, _id}, {invoiceDesign})
+        if(!matchedCount) {
+            throw new errors.NotFoundError('Cuit no registrado para el usuario')
+        }
+    }
+    // Solo registra el pedido: el CUIT sigue con su certificado hasta que se aprueba. Ver scripts/approveDelegation.js
+    static async requestDelegation(organization, _id) {
+        await Cuit.updateOne({organization, _id, delegated: {$ne: true}, delegationRequestedAt: null}, {delegationRequestedAt: new Date()})
+        return this.one(organization, _id)
+    }
     static async create(cuitData) {
         const existentCuit = await Cuit.find({organization: cuitData.organization, cuit: cuitData.cuit})
         if(existentCuit.length) {
-            throw new errors.AlreadyInUseError('Cuit already exists')
+            throw new errors.AlreadyInUseError('El cuit ya existe')
         }
         await Cuit.create(cuitData)
     }
@@ -35,6 +54,7 @@ class CuitService {
         }
         await Invoice.deleteMany({cuit: id})
         await Balance.deleteMany({cuit: id})
+        await SalesAccount.deleteMany({cuit: id})
         await Cuit.findOneAndRemove({organization: organizationid, _id: id})
     }
 }

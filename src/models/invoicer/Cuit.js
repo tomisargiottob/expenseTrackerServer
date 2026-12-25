@@ -1,5 +1,16 @@
 import mongoose from 'mongoose'
 
+// Lo que el usuario agrega a sus comprobantes. Ver services/invoiceDesign.js
+const invoiceDesignSchema = new mongoose.Schema({
+    logo: String, // data:image/jpeg;base64,...
+    tradeName: String,
+    phone: String,
+    email: String,
+    website: String,
+    grossIncome: String,
+    footerNote: String,
+}, { _id: false })
+
 const cuitSchema = new mongoose.Schema({ 
     fullname : {
         type : String,
@@ -43,15 +54,33 @@ const cuitSchema = new mongoose.Schema({
         required: false,
         default: 21
     },
+    // Nos delegó la facturación en ARCA: se factura con el certificado de Facturama y no con uno propio
+    delegated: {
+        type: Boolean,
+        default: false,
+    },
+    // Cuándo confirmamos que la cuenta es del dueño del CUIT y aceptamos la delegación. Sin esto no se puede facturar:
+    // cualquiera podría agregar un CUIT ajeno que ya nos delegó la facturación. Ver scripts/approveDelegation.js
+    delegationApprovedAt: {
+        type: Date,
+    },
+    // Tiene certificado propio y pidió pasarse a la delegación. Lo sigue usando hasta que la aprobemos
+    delegationRequestedAt: {
+        type: Date,
+    },
     certificate: {
         type: String,
-        required: true,
-        
+        required() { return !this.delegated },
     },
     privateKey: {
         type: String,
-        required: true,
-    }
+        required() { return !this.delegated },
+    },
+    // Hay que pedirlo aparte: con el logo pesa demasiado para el resto de las consultas
+    invoiceDesign: {
+        type: invoiceDesignSchema,
+        select: false,
+    },
 })
 
 const cuitModel = mongoose.model('Cuits' , cuitSchema)
