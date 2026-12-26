@@ -79,7 +79,8 @@ node --input-type=module -e '
   const required = missing(["DB_USERNAME", "DB_PASSWORD", "DB_NAME", "JWT_SECRET_KEY", "PRICING_BASIC",
     "MERCADOPAGO_ACCESS_TOKEN", "AFIP_ENVIRONMENT", "ARCA_CERTIFICATE", "ARCA_PRIVATE_KEY"])
   const optional = missing(["TIENDANUBE_APP_ID", "TIENDANUBE_APP_SECRET", "TIENDANUBE_USER_AGENT", "TIENDANUBE_WEBHOOK_URL",
-    "MERCADOLIBRE_APP_ID", "MERCADOLIBRE_APP_SECRET", "MERCADOLIBRE_REDIRECT_URI"])
+    "MERCADOLIBRE_APP_ID", "MERCADOLIBRE_APP_SECRET", "MERCADOLIBRE_REDIRECT_URI",
+    "MERCADOPAGO_APP_ID", "MERCADOPAGO_APP_SECRET", "MERCADOPAGO_REDIRECT_URI"])
   if (optional.length) console.log(`Not set, their features stay off: ${optional.join(", ")}`)
   if (required.length) {
     console.error(`Missing in the server .env: ${required.join(", ")}`)

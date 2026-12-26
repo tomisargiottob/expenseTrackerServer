@@ -206,10 +206,10 @@ test('a store that fails does not hide the others', async () => {
 })
 
 test('invoices a complete sale with the next number', async () => {
-    setup({ routes: { '/1/orders/5': () => [200, order()] }, connected: [store()] })
+    setup({ routes: { '/1/orders/5': () => [200, order({ gateway_id: '123456789' })] }, connected: [store()] })
     await SalesService.invoiceSale('cuit', 'org', { channel: 'tiendanube', accountId: '1', orderId: '5' })
     assert.equal(issued[0].number, 8)
-    assert.deepEqual(issued[0].saleOrder, { channel: 'tiendanube', accountId: '1', orderId: '5', number: 105 })
+    assert.deepEqual(issued[0].saleOrder, { channel: 'tiendanube', accountId: '1', orderId: '5', number: 105, paymentIds: ['123456789'] })
 })
 
 test('does not invoice an incomplete or refunded sale, or one from a store that is not connected', async () => {

@@ -1,12 +1,12 @@
 import mongoose from 'mongoose'
-import { MERCADOLIBRE, TIENDANUBE } from '../../constants/salesChannels'
+import { MERCADOLIBRE, MERCADOPAGO, TIENDANUBE } from '../../constants/salesChannels'
 
-// Cuenta de un canal de venta (una tienda de Tiendanube, un vendedor de Mercado Libre) conectada a un CUIT
+// Cuenta de un canal de venta (una tienda de Tiendanube, un vendedor de Mercado Libre, una cuenta de Mercado Pago) conectada a un CUIT
 const salesAccountSchema = new mongoose.Schema({
     channel: {
         type: String,
         required: true,
-        enum: [TIENDANUBE, MERCADOLIBRE],
+        enum: [TIENDANUBE, MERCADOLIBRE, MERCADOPAGO],
     },
     // Identificador de la cuenta en el canal
     accountId: {
@@ -32,7 +32,12 @@ const salesAccountSchema = new mongoose.Schema({
         required: true,
         select: false,
     },
-    // Los tres que siguen solo se usan con Mercado Libre: su token vence y hay que renovarlo
+    // Solo Mercado Pago: muestra también las transferencias recibidas, que pueden no ser ventas
+    includeTransfers: {
+        type: Boolean,
+        default: false,
+    },
+    // Los tres que siguen no se usan con Tiendanube: en los otros canales el token vence y hay que renovarlo
     refreshToken: {
         type: String,
         select: false,

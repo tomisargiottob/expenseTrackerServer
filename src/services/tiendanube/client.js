@@ -5,7 +5,7 @@ const PAGE_SIZE = 200
 // Solo lo que se usa, para no traer más datos del comprador que los necesarios
 const ORDER_FIELDS = [
     'id', 'number', 'status', 'payment_status', 'currency', 'created_at',
-    'subtotal', 'discount', 'total', 'products',
+    'subtotal', 'discount', 'total', 'products', 'gateway_id',
     'contact_name', 'contact_identification',
     'billing_name', 'billing_business_name', 'billing_customer_type', 'billing_document_type',
 ].join(',')

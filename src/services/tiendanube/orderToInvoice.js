@@ -29,6 +29,10 @@ const getItems = (order, cuit) => {
 
 export const isPaid = (order) => order.payment_status === 'paid' && order.status !== 'cancelled'
 
+// gateway_id es el identificador que le puso el medio de pago. Los de Mercado Pago son números largos:
+// lo demás se descarta, porque un valor que se repite entre pedidos impediría facturarlos
+export const getPaymentIds = ({ gateway_id: id }) => (/^\d{8,}$/.test(id ?? '') ? [String(id)] : [])
+
 export const getCustomerName = (order) =>
     ((order.billing_customer_type === 'company' && order.billing_business_name) || order.billing_name || order.contact_name || '').trim()
 

@@ -204,6 +204,22 @@ test('links the invoice to the sale and ignores a sale key sent by the client', 
     assert.equal(created[0].saleKey, undefined)
 })
 
+test('the same payment has the same key in every channel', async () => {
+    connectAccount(true)
+    const getKeys = async (saleOrder, organization = 'org') => {
+        await createService().createAFIPInvoice('cuit', organization, invoiceData({ saleOrder, paymentKeys: ['fake'] }))
+        return created[0].paymentKeys
+    }
+    const payment = { channel: 'mercadopago', accountId: '1', orderId: '123456789', number: 123456789 }
+    assert.deepEqual(await getKeys(payment), ['org:123456789'])
+    assert.deepEqual(await getKeys({ ...sale, paymentIds: ['123456789', '123456789'] }), ['org:123456789'])
+    assert.deepEqual(await getKeys({ ...sale, paymentIds: ['123456789'] }, 'other'), ['other:123456789'])
+    // En Mercado Pago no se le cree al navegador. Sin cobros no se guarda una lista vacía
+    assert.deepEqual(await getKeys({ ...payment, paymentIds: ['5'] }), ['org:123456789'])
+    for (const paymentIds of [undefined, [], [''], [{ $ne: 1 }]]) assert.equal(await getKeys({ ...sale, paymentIds }), undefined)
+    assert.equal(await getKeys(undefined), undefined)
+})
+
 test('does not issue an invoice for a sale from an account of another CUIT', async () => {
     connectAccount(false)
     await assert.rejects(createService().createAFIPInvoice('cuit', 'org', invoiceData({ saleOrder: sale })), /no está conectada/)
@@ -227,7 +243,7 @@ test('does not send a sale that already has an invoice', async () => {
 test('a rejection frees the sale', async () => {
     connectAccount(true)
     await assert.rejects(createService(rejected).createAFIPInvoice('cuit', 'org', invoiceData({ saleOrder: sale })))
-    assert.deepEqual(updates, [{ status: 'REJECTED', reason: 'Numero incorrecto', $unset: { saleKey: 1 } }])
+    assert.deepEqual(updates, [{ status: 'REJECTED', reason: 'Numero incorrecto', $unset: { saleKey: 1, paymentKeys: 1 } }])
 })
 
 test('a discount lowers the total and the VAT', async () => {
@@ -265,7 +281,7 @@ test('verifying a pending invoice asks AFIP whether it was issued', async () => 
         // No existe, o el número lo usó otra factura
         for (const response of [lookupError(602), issued({ total: 50 }), issued({ document: 1 })]) {
             assert.equal(await verify(response), 'REJECTED')
-            assert.deepEqual(updates[0].$unset, { saleKey: 1 })
+            assert.deepEqual(updates[0].$unset, { saleKey: 1, paymentKeys: 1 })
         }
 
         // Sin una respuesta clara la venta sigue ocupada

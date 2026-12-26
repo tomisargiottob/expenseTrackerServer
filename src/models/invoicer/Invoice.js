@@ -100,6 +100,13 @@ const invoiceSchema = new mongoose.Schema({
         type: String,
         index: { unique: true, sparse: true },
     },
+    // Cobros de Mercado Pago de la venta. Impide facturar el mismo cobro desde dos canales, por ejemplo Tiendanube y
+    // Mercado Pago. Se quita junto con saleKey. Sin cobros no se guarda: el índice tomaría como repetidas las listas vacías
+    paymentKeys: {
+        type: [String],
+        default: undefined,
+        index: { unique: true, sparse: true },
+    },
 }, {timestamps: true})
 
 invoiceSchema.index({'saleOrder.orderId': 1}, {sparse: true})

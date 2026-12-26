@@ -1,5 +1,5 @@
 import { FINAL_CONSUMER } from '../../constants/AFIP'
-import { CUIT, DNI, getDocumentType, getItemsTotal, round } from '../sales/invoiceData'
+import { CUIT, DNI, getDniFromCuil, getDocumentType, getItemsTotal, round } from '../sales/invoiceData'
 
 const REGISTERED = 1
 const MONOTRIBUTO = 6
@@ -49,6 +49,10 @@ export const isPaid = (orders) => {
 export const isReturned = (orders) =>
     orders.some((order) => isCancelled(order) || isDisputed(order) || hasPartialRefund(order))
 
+// Los cobros de Mercado Pago de la venta
+export const getPaymentIds = (orders) =>
+    orders.flatMap(({ payments = [] }) => payments).filter(({ id }) => id).map(({ id }) => String(id))
+
 export const getProductsTotal = (orders) =>
     round(getActiveOrders(orders).reduce((total, order) => total + Number(order.total_amount), 0))
 
@@ -67,9 +71,8 @@ const getRecipient = (billingInfo) => {
         // Con un DNI y sin otro dato es un consumidor final. Con un CUIT no se puede adivinar
         destinataryVatCondition: description ? vatConditions[description] : (documentType === DNI && FINAL_CONSUMER) || undefined,
     }
-    // El CUIL tiene adentro el DNI: dos dígitos, el DNI y un dígito verificador
     if (identification.type?.toUpperCase() === 'CUIL' && documentType === CUIT && recipient.destinataryVatCondition === FINAL_CONSUMER) {
-        return { ...recipient, destinataryDocumentType: DNI, destinataryDocument: String(Number(document.slice(2, 10))) }
+        return { ...recipient, destinataryDocumentType: DNI, destinataryDocument: getDniFromCuil(document) }
     }
     return recipient
 }
