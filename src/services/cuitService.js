@@ -31,6 +31,13 @@ class CuitService {
             throw new errors.NotFoundError('Cuit no registrado para el usuario')
         }
     }
+    static async updateMonotributoCategory(organization, _id, monotributoCategory) {
+        const { matchedCount } = await Cuit.updateOne({organization, _id}, {monotributoCategory})
+        if(!matchedCount) {
+            throw new errors.NotFoundError('Cuit no registrado para el usuario')
+        }
+        return this.one(organization, _id)
+    }
     // Solo registra el pedido: el CUIT sigue con su certificado hasta que se aprueba. Ver scripts/approveDelegation.js
     static async requestDelegation(organization, _id) {
         await Cuit.updateOne({organization, _id, delegated: {$ne: true}, delegationRequestedAt: null}, {delegationRequestedAt: new Date()})
