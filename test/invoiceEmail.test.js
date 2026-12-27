@@ -20,6 +20,7 @@ const { default: AFIPService } = await import('../src/services/AFIPService')
 const { default: cuitModel } = await import('../src/models/invoicer/Cuit')
 const { default: invoiceModel } = await import('../src/models/invoicer/Invoice')
 const { default: InvoiceController } = await import('../src/controllers/invoicer/invoices')
+const { default: InvoiceDeliveryService } = await import('../src/services/invoiceDeliveryService')
 
 let invoice
 let issued
@@ -90,6 +91,19 @@ const request = (method, path, data, headers) => new Promise((resolve, reject) =
 })
 const send = (to, headers) => request('POST', '/cuit/invoices/invoice/email', { to }, headers)
 const create = (mailTo) => request('POST', '/cuit/invoices', { invoiceData: { invoiceType: 'B', mailTo } })
+
+test('an invoice issued before editing the CUIT keeps its data', async () => {
+    setup()
+    const current = await InvoiceDeliveryService.getApprovedInvoice('org', 'cuit', 'invoice')
+    assert.equal(current.cuit.salePoint, '00002')
+
+    setup({ issuer: { fullname: 'Emisor Viejo', address: 'Calle vieja', salePoint: '00001' } })
+    const previous = await InvoiceDeliveryService.getApprovedInvoice('org', 'cuit', 'invoice')
+    assert.equal(previous.cuit.address, 'Calle vieja')
+    assert.equal(previous.cuit.cuit, '20-11111111-2')
+    const { fileName } = await InvoiceDeliveryService.getPdf('org', 'cuit', 'invoice')
+    assert.equal(fileName, 'Factura B 00001-00000007 Emisor Viejo.pdf')
+})
 
 test('sends the PDF from Facturama and saves who received it', async () => {
     setup()

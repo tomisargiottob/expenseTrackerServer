@@ -51,6 +51,7 @@ router.delete('/organizations/:organizationId/suscription', getUser, paymentCont
 
 
 router.get('/organizations/:organizationId/cuits/:id',getUser, CuitController.getCuit)
+router.put('/organizations/:organizationId/cuits/:id',getUser, CuitController.updateCuit)
 router.delete('/organizations/:organizationId/cuits/:id',getUser, CuitController.removeCuit)
 
 router.get('/organizations/:organizationId/cuits/:id/invoiceDesign',getUser, CuitController.getInvoiceDesign)

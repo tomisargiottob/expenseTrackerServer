@@ -139,7 +139,7 @@ const getRecipient = (invoice, cuit) => {
                 field('Apellido y nombre / Razón social', toPrintable(invoice.destinatary)),
                 field('Domicilio', toPrintable(invoice.destinataryAddress) || '-'),
                 ...(isCreditNote(invoice) && invoice.asociatedInvoice
-                    ? [field('Comprobante asociado', `Factura ${getInvoiceLetter(invoice)} ${formatInvoiceNumber(invoice.asociatedInvoice, cuit)}`)]
+                    ? [field('Comprobante asociado', `Factura ${getInvoiceLetter(invoice)} ${formatInvoiceNumber(invoice.asociatedInvoice, { salePoint: invoice.asociatedSalePoint || cuit.salePoint })}`)]
                     : []),
             ],
         ],

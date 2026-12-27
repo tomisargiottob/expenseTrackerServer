@@ -114,6 +114,26 @@ test('a credit note references the invoice it credits, not another credit note',
     }
 })
 
+test('a credit note can reference an invoice from a previous sale point', async () => {
+    const note = (asociatedSalePoint) => invoiceData({ invoiceType: 'NOTA_CREDITO_C', asociatedInvoice: 12, asociatedSalePoint })
+    const getSalePoints = () => [...requestXml.matchAll(/PtoVta>(\d+)</g)].map(([, salePoint]) => salePoint)
+    await createService().createAFIPInvoice('cuit', 'org', note('00001'))
+    assert.deepEqual(getSalePoints(), ['00002', '00001'])
+    assert.equal(new invoiceModel(created[0]).asociatedSalePoint, '00001')
+
+    await createService().createAFIPInvoice('cuit', 'org', note(undefined))
+    assert.deepEqual(getSalePoints(), ['00002', '00002'])
+
+    await assert.rejects(createService().createAFIPInvoice('cuit', 'org', note('1<')), /punto de venta/)
+    assert.equal(created.length, 0)
+})
+
+test('stores the data of the CUIT and ignores an issuer sent by the client', async () => {
+    await createService().createAFIPInvoice('cuit', 'org', invoiceData({ issuer: { salePoint: '00009', fullname: 'Otro' } }))
+    const { issuer } = new invoiceModel(created[0]).toJSON()
+    assert.deepEqual(issuer, { salePoint: '00002', vat: 21 })
+})
+
 test('does not save or send a credit note without its invoice', async () => {
     await assert.rejects(
         createService().createAFIPInvoice('cuit', 'org', invoiceData({ invoiceType: 'NOTA_CREDITO_C' })),
@@ -277,6 +297,11 @@ test('verifying a pending invoice asks AFIP whether it was issued', async () => 
         assert.match(requestXml, /CbteTipo>11<[\s\S]*CbteNro>7</)
         assert.deepEqual(updates, [{ status: 'PROCESSED', cae: '123', caeExpirationDate: '20270101' }])
         assert.deepEqual(balances, [121])
+        assert.match(requestXml, /PtoVta>00002</)
+
+        // Se emitió antes de cambiar el punto de venta del CUIT
+        await verify(lookupError(602), pending({ issuer: { salePoint: '00001' } }))
+        assert.match(requestXml, /PtoVta>00001</)
 
         // No existe, o el número lo usó otra factura
         for (const response of [lookupError(602), issued({ total: 50 }), issued({ document: 1 })]) {

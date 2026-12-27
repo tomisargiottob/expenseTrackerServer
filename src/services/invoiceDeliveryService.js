@@ -2,6 +2,7 @@ import errors from 'common-errors'
 import invoiceModel from '../models/invoicer/Invoice'
 import { isValidEmail } from '../utils/email'
 import { getInvoiceFileName } from '../utils/invoiceLabels'
+import { withIssuer } from '../utils/issuer'
 import CuitService from './cuitService'
 import { ALL_COPIES, createInvoicePdf, ORIGINAL } from './invoicePdf'
 import InvoiceService from './invoiceService'
@@ -30,7 +31,7 @@ class InvoiceDeliveryService {
             throw new errors.ValidationError('Este comprobante es de una versión anterior. Descargalo desde la aplicación')
         }
         const invoiceDesign = await CuitService.getInvoiceDesign(organization, cuitId)
-        return { invoice, cuit: { ...cuit, invoiceDesign } }
+        return { invoice, cuit: { ...withIssuer(cuit, invoice), invoiceDesign } }
     }
 
     static async getPdf(organization, cuitId, invoiceId) {

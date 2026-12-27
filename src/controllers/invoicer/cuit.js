@@ -5,8 +5,40 @@ import errors from 'common-errors'
 import { createSamplePdf, parseInvoiceDesign } from '../../services/invoiceDesign';
 import { getMessage } from './sales';
 import { monotributoCategories } from '../../constants/AFIP';
+import { vatRates } from '../../utils/invoiceTotals';
 
 const isValidCuit = (cuit) => /^\d{11}$/.test(String(cuit).replace(/-/g, ''))
+
+const registerTypes = ['MONOTRIBUTO', 'RESPONSABLE_INSCRIPTO']
+
+const parseText = (value, message) => {
+    const text = typeof value === 'string' ? value.trim() : ''
+    if(!text) throw new errors.ValidationError(message)
+    return text
+}
+
+// Solo lo que se puede editar: el resto de lo que llegue, incluido el CUIT, se descarta.
+// Las reglas se repiten en el frontend (components/CuitForm)
+const parseCuitData = ({fullname, address, registerType, salePoint, initAct, vat}) => {
+    if(!registerTypes.includes(registerType)) throw new errors.ValidationError('Elegí el tipo de registro')
+    if(typeof salePoint !== 'string' || !/^\d{5}$/.test(salePoint)) {
+        throw new errors.ValidationError('El punto de venta debe tener 5 dígitos')
+    }
+    if(typeof initAct !== 'string' || Number.isNaN(Date.parse(initAct))) {
+        throw new errors.ValidationError('Ingresá la fecha de inicio de actividades')
+    }
+    if(!Object.values(vatRates).includes(vat)) {
+        throw new errors.ValidationError('Elegí un porcentaje de IVA permitido por AFIP')
+    }
+    return {
+        fullname: parseText(fullname, 'Ingresá el nombre completo'),
+        address: parseText(address, 'Ingresá la dirección comercial'),
+        registerType,
+        salePoint,
+        initAct: new Date(initAct),
+        vat,
+    }
+}
 
 const sendDesignError = (res, err, fallbackMessage) => {
     if(err instanceof errors.NotFoundError) {
@@ -99,6 +131,21 @@ class CuitController {
                 return res.status(404).json({message: err.message })
             }
             return res.status(500).json({message: 'No se pudo buscar el cuit'})
+        }
+    }
+    static async updateCuit(req, res) {
+        try {
+            const cuitData = parseCuitData(req.body)
+            return res.status(200).json(await CuitService.update(res.locals.user.organization, req.params.id, cuitData))
+        } catch (err) {
+            if(err instanceof errors.NotFoundError) {
+                return res.status(404).json({message: getMessage(err)})
+            }
+            if(err instanceof errors.ValidationError) {
+                return res.status(400).json({message: err.message})
+            }
+            console.error(err.message)
+            return res.status(500).json({message: 'No se pudieron guardar los datos del CUIT'})
         }
     }
     static async removeCuit(req,res) {

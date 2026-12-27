@@ -12,6 +12,7 @@ import { getPaymentKey } from '../utils/paymentKeys';
 import { convertDateToAAAAMMDD, parseStringResponse, toArgentineDay } from '../utils/dates';
 import { resolveVatCondition } from '../utils/vatCondition';
 import { getVatTypes, roundDecimals } from '../utils/invoiceTotals';
+import { getIssuer } from '../utils/issuer';
 import cuitModel from '../models/invoicer/Cuit';
 import invoiceModel from '../models/invoicer/Invoice';
 import salesAccountModel from '../models/invoicer/SalesAccount';
@@ -188,6 +189,9 @@ class AFIPService {
         if(creditTypes.includes(data.invoiceType) && !data.asociatedInvoice) {
           throw new errors.ValidationError('No sabemos a qué factura corresponde la nota de crédito. Generala desde la factura original')
         }
+        if(data.asociatedSalePoint && !/^\d{1,5}$/.test(data.asociatedSalePoint)) {
+          throw new errors.ValidationError('El punto de venta de la factura original no es válido')
+        }
         const destinataryVatCondition = resolveVatCondition(data)
         const sale = await getSaleData(data, cuitId, organization)
         const authorization = await this.getCuitToken(cuitId, organization)
@@ -195,7 +199,7 @@ class AFIPService {
         data.date = toArgentineDay(data.date)
         data.startDate = toArgentineDay(data.startDate)
         data.endDate = toArgentineDay(data.endDate)
-        const invoice = await this.saveInvoice({...data, mailSentAt: undefined, saleOrder: undefined, saleKey: undefined, paymentKeys: undefined, ...sale, destinataryVatCondition, cuit: cuitId})
+        const invoice = await this.saveInvoice({...data, mailSentAt: undefined, saleOrder: undefined, saleKey: undefined, paymentKeys: undefined, ...sale, destinataryVatCondition, cuit: cuitId, issuer: getIssuer(cuit)})
         const {totalAmount, totalIva, vats, notTaxedAmount, excentAmount } = getVatTypes(data.items,cuit)
         const parsedData = {
           'CantReg' 		: 1,
@@ -228,7 +232,7 @@ class AFIPService {
           parsedData['CbtesAsoc'] = [ // (Opcional) Comprobantes asociados
             {
               'Tipo' 		: invoiceTypes[data.invoiceType.slice(-1)], // Tipo de la factura que se acredita: la de la misma letra
-              'PtoVta' 	: cuit.salePoint,
+              'PtoVta' 	: data.asociatedSalePoint || cuit.salePoint, // El CUIT pudo cambiar de punto de venta
               'Nro' 		: data.asociatedInvoice, // Numero de comprobante
             }
           ]
@@ -318,7 +322,7 @@ class AFIPService {
       await this.connectClient()
       const [ result ] = await this.soapClient['FECompConsultarAsync']({
         Auth: getAuth(authorization, cuit),
-        FeCompConsReq: {CbteTipo: invoiceTypes[invoice.invoiceType], CbteNro: invoice.number, PtoVta: cuit.salePoint},
+        FeCompConsReq: {CbteTipo: invoiceTypes[invoice.invoiceType], CbteNro: invoice.number, PtoVta: invoice.issuer?.salePoint || cuit.salePoint},
       });
       const response = result.FECompConsultarResult
       const found = response?.ResultGet

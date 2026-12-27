@@ -1,5 +1,15 @@
 import mongoose from 'mongoose'
 
+// Los datos del CUIT al emitir el comprobante. Ver utils/issuer.js
+const issuerSchema = new mongoose.Schema({
+    fullname: String,
+    address: String,
+    registerType: String,
+    salePoint: String,
+    initAct: Date,
+    vat: Number,
+}, { _id: false })
+
 const invoiceSchema = new mongoose.Schema({ 
     number : {
         type : Number,
@@ -23,6 +33,11 @@ const invoiceSchema = new mongoose.Schema({
         type: String,
         required: true,          
         ref: 'Cuits' 
+    },
+    // Los comprobantes viejos no lo tienen hasta que se edita su CUIT
+    issuer: {
+        type: issuerSchema,
+        required: false,
     },
     destinatary: {
         type: String,
@@ -78,6 +93,11 @@ const invoiceSchema = new mongoose.Schema({
     // Número de la factura que acredita una nota de crédito
     asociatedInvoice: {
         type: Number,
+        required: false,
+    },
+    // Punto de venta de esa factura. Si falta, es el mismo de la nota de crédito
+    asociatedSalePoint: {
+        type: String,
         required: false,
     },
     // Último correo al que se envió el comprobante y cuándo
