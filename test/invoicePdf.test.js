@@ -65,6 +65,9 @@ test('a credit note shows the invoice it credits', () => {
     assert.match(text, /NOTA DE CRÉDITO/)
     assert.match(text, /COD\. 08/)
     assert.match(text, /Comprobante asociado: Factura B 00002-00000003/)
+    const previous = textOf(invoice({ invoiceType: 'NOTA_CREDITO_B', asociatedInvoice: 3, asociatedSalePoint: '00001' }))
+    assert.match(previous, /Comprobante N°: 00002-00000007/)
+    assert.match(previous, /Comprobante asociado: Factura B 00001-00000003/)
 })
 
 test('the QR has the data ARCA requires', () => {
