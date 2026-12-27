@@ -4,6 +4,7 @@ import { isDelegationConfigured } from '../../services/delegatedTicket';
 import errors from 'common-errors'
 import { createSamplePdf, parseInvoiceDesign } from '../../services/invoiceDesign';
 import { getMessage } from './sales';
+import { monotributoCategories } from '../../constants/AFIP';
 
 const isValidCuit = (cuit) => /^\d{11}$/.test(String(cuit).replace(/-/g, ''))
 
@@ -32,6 +33,7 @@ class CuitController {
                 privateKey,
                 staticVat,
                 vat,
+                monotributoCategory,
             } = req.body;
             // Sin certificado propio, el CUIT se conecta por delegación
             const delegated = !certificate && !privateKey
@@ -40,6 +42,10 @@ class CuitController {
             }
             if(delegated && !isValidCuit(cuit)) {
                 return res.status(400).json({message: 'Ingresá un CUIT o CUIL válido (XX-XXXXXXXX-X)'})
+            }
+            const isMonotributo = registerType === 'MONOTRIBUTO'
+            if(isMonotributo && monotributoCategory && !monotributoCategories.includes(monotributoCategory)) {
+                return res.status(400).json({message: 'Elegí una categoría de Monotributo válida'})
             }
             if(delegated && !isDelegationConfigured()) {
                 return res.status(503).json({message: 'La conexión por delegación no está disponible por el momento'})
@@ -62,6 +68,7 @@ class CuitController {
                 privateKey,
                 staticVat,
                 vat,
+                monotributoCategory: (isMonotributo && monotributoCategory) || undefined,
             })
             return res.status(200).json({message: 'Cuit agregado correctamente'})
         } catch (err) {
@@ -105,6 +112,28 @@ class CuitController {
                 return res.status(404).json({message: err.message })
             }
             return res.status(500).json({message: 'No se pudo eliminar el cuit'})
+        }
+    }
+    // Con null se borra la categoría
+    static async updateMonotributoCategory(req, res) {
+        try {
+            const {organization} = res.locals.user
+            const {id} = req.params
+            const {monotributoCategory} = req.body
+            if(monotributoCategory !== null && !monotributoCategories.includes(monotributoCategory)) {
+                return res.status(400).json({message: 'Elegí una categoría de Monotributo válida'})
+            }
+            const {registerType} = await CuitService.one(organization, id)
+            if(registerType !== 'MONOTRIBUTO') {
+                return res.status(400).json({message: 'Solo los monotributistas tienen categoría'})
+            }
+            return res.status(200).json(await CuitService.updateMonotributoCategory(organization, id, monotributoCategory))
+        } catch (err) {
+            if(err instanceof errors.NotFoundError) {
+                return res.status(404).json({message: getMessage(err)})
+            }
+            console.error(err.message)
+            return res.status(500).json({message: 'No se pudo guardar la categoría'})
         }
     }
     static async requestDelegation(req, res) {
