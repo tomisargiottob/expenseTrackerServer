@@ -1,11 +1,15 @@
 import errors from 'common-errors'
 import { ChannelError } from '../sales/channelRequest'
 import { getItemsTotal, round } from '../sales/invoiceData'
+import { createTokenRefresher } from '../sales/tokens'
 import * as client from './client'
-import { withFreshToken } from './tokens'
 import {
-    getActiveOrders, getBuyerName, getProductsTotal, getSaleId, isMarketplaceOrder, isPaid, isReturned, orderToInvoice,
+    getActiveOrders, getBuyerName, getPaymentIds, getProductsTotal, getSaleId, isMarketplaceOrder, isPaid, isReturned, orderToInvoice,
 } from './orderToInvoice'
+
+const withFreshToken = createTokenRefresher({
+    channelName: 'Mercado Libre', reconnectMessage: client.RECONNECT_MESSAGE, refreshTokens: client.refreshTokens,
+})
 
 const groupBySale = (orders) => {
     const sales = new Map()
@@ -59,6 +63,7 @@ export const mercadolibreChannel = {
             currency: saleOrders[0].currency_id,
             paid: isPaid(saleOrders),
             refunded: isReturned(saleOrders),
+            paymentIds: getPaymentIds(saleOrders),
         }))
     },
 
@@ -78,6 +83,7 @@ export const mercadolibreChannel = {
             orderId,
             number: Number(orderId),
             paid: isPaid(orders),
+            paymentIds: getPaymentIds(orders),
             customer: invoiceData.destinatary || getBuyerName(orders[0]),
             total: getItemsTotal(invoiceData.items),
             invoiceData,

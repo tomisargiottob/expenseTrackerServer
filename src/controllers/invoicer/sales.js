@@ -38,6 +38,12 @@ class SalesController {
         res.status(200).json(account)
     }, 'No se pudo conectar la cuenta')
 
+    static updateAccount = handle(async (req, res) => {
+        const { id, channel, accountId } = req.params
+        await SalesService.updateAccount(channel, id, res.locals.user.organization, accountId, req.body)
+        res.status(200).json({ message: 'Cuenta actualizada' })
+    }, 'No se pudo actualizar la cuenta')
+
     static disconnectAccount = handle(async (req, res) => {
         const { id, channel, accountId } = req.params
         await SalesService.disconnect(channel, id, res.locals.user.organization, accountId)

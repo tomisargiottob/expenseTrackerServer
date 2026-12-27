@@ -1,5 +1,6 @@
-import { createHash, createHmac } from 'crypto'
+import { MERCADOLIBRE } from '../../constants/salesChannels'
 import { ChannelError, createRequest } from '../sales/channelRequest'
+import { getCodeChallenge, getCodeVerifier, parseTokens } from '../sales/oauth'
 import { mapWithLimit } from '../../utils/concurrency'
 
 const SITE = 'MLA'
@@ -40,16 +41,12 @@ const getOptional = async (...params) => {
     }
 }
 
-// PKCE: sale de un dato firmado en `state` y de una clave del servidor, así no hay que guardarlo
-const getCodeVerifier = (nonce) =>
-    createHmac('sha256', process.env.JWT_SECRET_KEY).update(`mercadolibre:${nonce}`).digest('base64url')
-
 export const getAuthorizationUrl = (state, nonce) => `${getAuthUrl()}/authorization?${new URLSearchParams({
     response_type: 'code',
     client_id: process.env.MERCADOLIBRE_APP_ID,
     redirect_uri: process.env.MERCADOLIBRE_REDIRECT_URI,
     state,
-    code_challenge: createHash('sha256').update(getCodeVerifier(nonce)).digest('base64url'),
+    code_challenge: getCodeChallenge(MERCADOLIBRE, nonce),
     code_challenge_method: 'S256',
 })}`
 
@@ -64,13 +61,7 @@ const requestToken = async (params) => {
             ...params,
         }).toString(),
     })
-    return {
-        accountId: String(data.user_id),
-        accessToken: data.access_token,
-        refreshToken: data.refresh_token,
-        expiresAt: new Date(Date.now() + Number(data.expires_in) * 1000),
-        refreshLockedUntil: null,
-    }
+    return parseTokens(data)
 }
 
 export const exchangeCode = async ({ code, nonce }) => {
@@ -80,7 +71,7 @@ export const exchangeCode = async ({ code, nonce }) => {
             grant_type: 'authorization_code',
             code,
             redirect_uri: process.env.MERCADOLIBRE_REDIRECT_URI,
-            code_verifier: getCodeVerifier(nonce),
+            code_verifier: getCodeVerifier(MERCADOLIBRE, nonce),
         })
     } catch (err) {
         if (err.code === 'invalid_operator_user_id') {

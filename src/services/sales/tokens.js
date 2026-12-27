@@ -1,7 +1,6 @@
 import salesAccountModel from '../../models/invoicer/SalesAccount'
-import { ChannelError } from '../sales/channelRequest'
 import { sleep } from '../../utils/concurrency'
-import { RECONNECT_MESSAGE, refreshTokens } from './client'
+import { ChannelError } from './channelRequest'
 
 const EXPIRATION_MARGIN = 5 * 60 * 1000
 // Más de lo que puede tardar un pedido con sus reintentos
@@ -19,7 +18,7 @@ const lock = ({ _id, refreshToken }) => salesAccountModel.findOneAndUpdate(
     { new: true },
 ).select(TOKENS)
 
-const refresh = async (account) => {
+const refresh = async (account, refreshTokens) => {
     // Si mientras tanto se volvió a conectar la cuenta, valen esos tokens y no estos
     const filter = { _id: account._id, refreshToken: account.refreshToken }
     try {
@@ -32,18 +31,19 @@ const refresh = async (account) => {
     }
 }
 
+// Para los canales con un token que vence.
 // Cada refresh token sirve una sola vez: si dos pedidos lo usaran a la vez, se perdería la conexión
-export const withFreshToken = async (account) => {
+export const createTokenRefresher = ({ channelName, reconnectMessage, refreshTokens }) => async (account) => {
     const deadline = Date.now() + MAX_WAIT
     let current = account
     while (!isFresh(current)) {
         const locked = await lock(current)
-        if (locked) return refresh(locked)
+        if (locked) return refresh(locked, refreshTokens)
         current = await salesAccountModel.findOne({ _id: account._id }).select(TOKENS)
-        if (!current) throw new ChannelError(RECONNECT_MESSAGE, 401)
+        if (!current) throw new ChannelError(reconnectMessage, 401)
         if (isFresh(current)) break
         if (Date.now() > deadline) {
-            throw new ChannelError('No pudimos comunicarnos con Mercado Libre. Volvé a intentarlo.')
+            throw new ChannelError(`No pudimos comunicarnos con ${channelName}. Volvé a intentarlo.`)
         }
         await sleep(POLL_INTERVAL)
     }

@@ -40,3 +40,12 @@ export const vatConditionLabels = {
 export const DNI_DOCUMENT_TYPE = '96'
 // Consumidor final sin identificar
 export const FINAL_CONSUMER_DOCUMENT_TYPE = '99'
+// Los mismos valores que usa el frontend (class/Invoice/types/DocumentTypes.ts)
+export const FINAL_CONSUMER_RECIPIENT = {
+    destinatary: 'Consumidor Final',
+    destinataryDocumentType: FINAL_CONSUMER_DOCUMENT_TYPE,
+    destinataryDocument: '0',
+    destinataryVatCondition: FINAL_CONSUMER,
+}
+// Desde este importe, inclusive, hay que identificar al consumidor final (RG 5866/2026, vigente desde el 1/7/2026)
+export const IDENTIFICATION_AMOUNT = 10000000

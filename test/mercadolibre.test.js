@@ -78,7 +78,7 @@ const order = (overrides) => ({
     order_items: [{ item: { title: 'Remera' }, quantity: 1, unit_price: 1000 }],
     payments: [{ status: 'approved' }], context: { channel: 'marketplace', flows: [] }, ...overrides,
 })
-const cart = [order({ id: 11, pack_id: 90 }), order({ id: 12, pack_id: 90, total_amount: 500, order_items: [{ item: { title: 'Gorra' }, quantity: 1, unit_price: 500 }] })]
+const cart = [order({ id: 11, pack_id: 90, payments: [{ id: 801, status: 'approved' }] }), order({ id: 12, pack_id: 90, payments: [{ id: 802, status: 'approved' }], total_amount: 500, order_items: [{ item: { title: 'Gorra' }, quantity: 1, unit_price: 500 }] })]
 const tokens = { access_token: 'new', refresh_token: 'new-refresh', expires_in: 21600, user_id: 1 }
 
 const setup = ({ routes = {}, connected = [], existing = [], orders = [] } = {}) => {
@@ -222,7 +222,7 @@ test('invoices a cart once, with all its products and one shipping', async () =>
     setup({ connected: [account()] })
     await invoiceSale('90')
     assert.deepEqual(issued[0].items.map(({ description, unitValue }) => [description, unitValue]), [['Remera', 1000], ['Gorra', 500], ['Envío', 200]])
-    assert.deepEqual(issued[0].saleOrder, { channel: 'mercadolibre', accountId: '1', orderId: '90', number: 90 })
+    assert.deepEqual(issued[0].saleOrder, { channel: 'mercadolibre', accountId: '1', orderId: '90', number: 90, paymentIds: ['801', '802'] })
     assert.equal(issued[0].invoiceType, 'B')
     // Una de sus órdenes no se puede facturar suelta
     await assert.rejects(invoiceSale('11'), /no existe en esta cuenta/)
@@ -251,6 +251,7 @@ test('shows which channels can be connected', async () => {
     assert.deepEqual(channels, [
         { channel: 'tiendanube', available: false, accounts: [] },
         { channel: 'mercadolibre', available: true, accounts: [{ channel: 'mercadolibre', accountId: '1', name: 'MITIENDA' }] },
+        { channel: 'mercadopago', available: false, accounts: [] },
     ])
     await assert.rejects(SalesService.getAuthorizationUrl('tiendanube', 'cuit', user), /no está disponible/)
     await assert.rejects(SalesService.getAuthorizationUrl('otro', 'cuit', user), /no existe/)

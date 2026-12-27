@@ -4,7 +4,7 @@ import invoiceModel from '../../models/invoicer/Invoice'
 import userModel from '../../models/User'
 import MailService from '../mailingService'
 import * as client from './client'
-import { getCustomerName, isPaid, orderToInvoice } from './orderToInvoice'
+import { getCustomerName, getPaymentIds, isPaid, orderToInvoice } from './orderToInvoice'
 
 const REFUNDED = ['refunded', 'partially_refunded', 'voided']
 
@@ -13,6 +13,7 @@ const mailService = new MailService()
 const getDraft = (order, cuit) => ({
     customer: getCustomerName(order),
     total: Number(order.total),
+    paymentIds: getPaymentIds(order),
     ...orderToInvoice(order, cuit),
 })
 

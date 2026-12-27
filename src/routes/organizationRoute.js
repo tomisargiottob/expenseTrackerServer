@@ -66,10 +66,11 @@ router.post('/organizations/:organizationId/cuits/:id/invoices/:invoiceId/verifi
 router.get('/organizations/:organizationId/cuits/:id/invoices/:invoiceId/pdf',getUser, InvoiceController.getInvoicePdf)
 router.post('/organizations/:organizationId/cuits/:id/invoices/:invoiceId/email',getUser, InvoiceController.sendInvoiceEmail)
 
-// Canales de venta (Tiendanube, Mercado Libre)
+// Canales de venta (Tiendanube, Mercado Libre, Mercado Pago)
 router.get('/organizations/:organizationId/cuits/:id/integrations',getUser, SalesController.getIntegrations)
 router.get('/organizations/:organizationId/cuits/:id/integrations/:channel/authorization',getUser, SalesController.getAuthorization)
 router.post('/organizations/:organizationId/cuits/:id/integrations/:channel/accounts',getUser, SalesController.connectAccount)
+router.patch('/organizations/:organizationId/cuits/:id/integrations/:channel/accounts/:accountId',getUser, SalesController.updateAccount)
 router.delete('/organizations/:organizationId/cuits/:id/integrations/:channel/accounts/:accountId',getUser, SalesController.disconnectAccount)
 router.get('/organizations/:organizationId/cuits/:id/sales',getUser, SalesController.getSales)
 router.post('/organizations/:organizationId/cuits/:id/sales/drafts',getUser, SalesController.getDrafts)

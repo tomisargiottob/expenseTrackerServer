@@ -7,6 +7,8 @@ import errors from 'common-errors'
 
 import { fileURLToPath } from 'url';
 import { creditTypes, invoiceTypes } from '../constants/AFIP';
+import { MERCADOPAGO } from '../constants/salesChannels';
+import { getPaymentKey } from '../utils/paymentKeys';
 import { convertDateToAAAAMMDD, parseStringResponse, toArgentineDay } from '../utils/dates';
 import { resolveVatCondition } from '../utils/vatCondition';
 import { getVatTypes, roundDecimals } from '../utils/invoiceTotals';
@@ -42,8 +44,18 @@ const getAuth = (authorization, cuit) => ({
   Cuit: cuit.cuit.replaceAll('-',''),
 })
 
+// Al quitarlas, la venta queda libre para volver a facturarla
+const SALE_KEYS = {saleKey: 1, paymentKeys: 1}
+
+// En Mercado Pago la venta es el cobro. En los otros canales, los cobros llegan con la venta
+const getPaymentKeys = ({channel, orderId, paymentIds}, organization) => {
+  const ids = channel === MERCADOPAGO ? [orderId] : [].concat(paymentIds || [])
+  const validIds = ids.map(String).filter((id) => /^\d+$/.test(id))
+  return validIds.length ? {paymentKeys: [...new Set(validIds)].map((id) => getPaymentKey(organization, id))} : {}
+}
+
 // La venta de la que sale la factura. Una nota de crédito no ocupa la venta
-async function getSaleData({saleOrder, invoiceType}, cuitId) {
+async function getSaleData({saleOrder, invoiceType}, cuitId, organization) {
   if(!saleOrder || creditTypes.includes(invoiceType)) return {}
   const channel = String(saleOrder.channel)
   const accountId = String(saleOrder.accountId)
@@ -52,7 +64,11 @@ async function getSaleData({saleOrder, invoiceType}, cuitId) {
   if(!account) {
     throw new errors.NotFoundError('La cuenta no está conectada a este CUIT')
   }
-  return {saleOrder: {channel, accountId, orderId, number: saleOrder.number}, saleKey: `${channel}:${accountId}:${orderId}`}
+  return {
+    saleOrder: {channel, accountId, orderId, number: saleOrder.number},
+    saleKey: `${channel}:${accountId}:${orderId}`,
+    ...getPaymentKeys({channel, orderId, paymentIds: saleOrder.paymentIds}, organization),
+  }
 }
 
 // Error 600: el CUIT no figura entre los que nos delegaron la facturación
@@ -173,13 +189,13 @@ class AFIPService {
           throw new errors.ValidationError('No sabemos a qué factura corresponde la nota de crédito. Generala desde la factura original')
         }
         const destinataryVatCondition = resolveVatCondition(data)
-        const sale = await getSaleData(data, cuitId)
+        const sale = await getSaleData(data, cuitId, organization)
         const authorization = await this.getCuitToken(cuitId, organization)
         data.number = parseInt(data.number)
         data.date = toArgentineDay(data.date)
         data.startDate = toArgentineDay(data.startDate)
         data.endDate = toArgentineDay(data.endDate)
-        const invoice = await this.saveInvoice({...data, mailSentAt: undefined, saleOrder: undefined, saleKey: undefined, ...sale, destinataryVatCondition, cuit: cuitId})
+        const invoice = await this.saveInvoice({...data, mailSentAt: undefined, saleOrder: undefined, saleKey: undefined, paymentKeys: undefined, ...sale, destinataryVatCondition, cuit: cuitId})
         const {totalAmount, totalIva, vats, notTaxedAmount, excentAmount } = getVatTypes(data.items,cuit)
         const parsedData = {
           'CantReg' 		: 1,
@@ -260,7 +276,7 @@ class AFIPService {
           const afipErrors = getAFIPErrors(response)
           const observations = response?.FeDetResp?.FECAEDetResponse?.[0]?.Observaciones?.Obs?.map((obs)=>  parseStringResponse(obs.Msg)) || []
           const errorReason = [afipErrors, ...observations].filter(Boolean).join(', ') || 'AFIP rechazó la factura sin indicar el motivo'
-          await invoiceModel.updateOne({_id: invoice._id}, {status: 'REJECTED', reason: errorReason, ...(sale.saleKey ? {$unset: {saleKey: 1}} : {}) })
+          await invoiceModel.updateOne({_id: invoice._id}, {status: 'REJECTED', reason: errorReason, ...(sale.saleKey ? {$unset: SALE_KEYS} : {}) })
           throw new Error(errorReason)
         }
         await invoiceModel.updateOne({_id: invoice._id},{status: 'PROCESSED', cae: result.FECAESolicitarResult?.FeDetResp?.FECAEDetResponse[0]?.CAE, caeExpirationDate: result.FECAESolicitarResult?.FeDetResp?.FECAEDetResponse[0]?.CAEFchVto})
@@ -319,7 +335,7 @@ class AFIPService {
         && Number(found.DocNro) === parseInt(invoice.destinataryDocument)
       const update = isSameInvoice
         ? {status: 'PROCESSED', cae: found.CodAutorizacion, caeExpirationDate: found.FchVto}
-        : {status: 'REJECTED', reason: 'AFIP no recibió la factura', $unset: {saleKey: 1}}
+        : {status: 'REJECTED', reason: 'AFIP no recibió la factura', $unset: SALE_KEYS}
       const { modifiedCount } = await invoiceModel.updateOne({_id: invoice._id, status: 'PENDING'}, update)
       // Si otra verificación se adelantó, el balance ya está registrado
       if(modifiedCount && isSameInvoice) {

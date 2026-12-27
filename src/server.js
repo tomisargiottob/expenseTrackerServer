@@ -10,7 +10,8 @@ import cors from 'cors';
 
 app.use(cors())
 app.use('/api/users/' , userRouter)
-app.use('/api/tiendanube/webhooks' , tiendanubeWebhooksRouter)
+// Sin "tiendanube" en la ruta: su portal de socios rechaza las URL que tienen esa palabra
+app.use('/api/webhooks' , tiendanubeWebhooksRouter)
 app.use('/api' , organizationsRouter)
 app.get('/',(req,res) => {
   try {

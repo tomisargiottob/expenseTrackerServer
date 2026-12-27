@@ -1,20 +1,24 @@
 import { randomBytes } from 'crypto'
 import errors from 'common-errors'
 import jwt from 'jsonwebtoken'
-import { MERCADOLIBRE, TIENDANUBE } from '../../constants/salesChannels'
+import { MERCADOLIBRE, MERCADOPAGO, TIENDANUBE } from '../../constants/salesChannels'
 import salesAccountModel from '../../models/invoicer/SalesAccount'
 import invoiceModel from '../../models/invoicer/Invoice'
 import AFIPService from '../AFIPService'
 import CuitService from '../cuitService'
 import { tiendanubeChannel } from '../tiendanube/tiendanubeService'
 import { mercadolibreChannel } from '../mercadolibre/mercadolibreService'
+import { mercadopagoChannel } from '../mercadopago/mercadopagoService'
 import { mapWithLimit } from '../../utils/concurrency'
 import { toArgentineDay } from '../../utils/dates'
+import { getPaymentKey } from '../../utils/paymentKeys'
 import { ChannelError } from './channelRequest'
 import { getItemsTotal } from './invoiceData'
 
 const STATE_PURPOSE = 'sales-channel'
 const DAY = 24 * 60 * 60 * 1000
+// Una venta se puede pagar días después: para reconocer su cobro se leen también las anteriores al período
+const PAYMENT_DELAY = 30 * DAY
 const PARALLEL_DRAFTS = 5
 const TOKENS = '+accessToken +refreshToken'
 const NOT_CONNECTED = 'La cuenta no está conectada a este CUIT'
@@ -30,6 +34,7 @@ export const SALE_STATUS = {
 const channels = new Map([
     [TIENDANUBE, tiendanubeChannel],
     [MERCADOLIBRE, mercadolibreChannel],
+    [MERCADOPAGO, mercadopagoChannel],
 ])
 
 const afipService = new AFIPService()
@@ -56,6 +61,8 @@ const getSaleStatus = (invoice, cuitId) => {
     return invoice.status === 'PROCESSED' ? SALE_STATUS.INVOICED : SALE_STATUS.PENDING
 }
 
+const isOnlyPayments = ({ channel }) => Boolean(getChannel(channel).onlyPayments)
+
 class SalesService {
     static async getIntegrations(cuitId, organization) {
         await CuitService.one(organization, cuitId)
@@ -66,7 +73,9 @@ class SalesService {
                 available: channel.isConfigured(),
                 accounts: accounts
                     .filter((account) => account.channel === id)
-                    .map(({ accountId, name }) => ({ channel: id, accountId, name })),
+                    .map(({ accountId, name, includeTransfers }) => ({
+                        channel: id, accountId, name, ...(channel.supportsTransfers && { includeTransfers: Boolean(includeTransfers) }),
+                    })),
             })),
         }
     }
@@ -128,6 +137,19 @@ class SalesService {
         return { channel: channelId, accountId, name }
     }
 
+    static async updateAccount(channelId, cuitId, organization, accountId, { includeTransfers } = {}) {
+        const channel = getChannel(channelId)
+        await CuitService.one(organization, cuitId)
+        if (!channel.supportsTransfers || typeof includeTransfers !== 'boolean') {
+            throw new errors.ValidationError('El cambio no es válido')
+        }
+        const { matchedCount } = await salesAccountModel.updateOne(
+            { channel: channelId, accountId: String(accountId), cuit: cuitId },
+            { includeTransfers },
+        )
+        if (!matchedCount) throw new errors.NotFoundError(NOT_CONNECTED)
+    }
+
     // Funciona aunque el canal no esté configurado
     static async disconnect(channelId, cuitId, organization, accountId) {
         await CuitService.one(organization, cuitId)
@@ -142,45 +164,80 @@ class SalesService {
         const accounts = await salesAccountModel.find({ cuit: cuitId }).select(TOKENS)
         const since = new Date(Date.now() - days * DAY)
         const accountErrors = []
+        const hasPayments = accounts.some(isOnlyPayments)
+        const uncheckedAccounts = []
 
         const salesByAccount = await Promise.all(accounts.map(async (account) => {
+            const isOrders = !isOnlyPayments(account)
             try {
-                return await this.listAccountSales(account, cuit, cuitId, since)
+                const from = hasPayments && isOrders ? new Date(since - PAYMENT_DELAY) : since
+                return { isOrders, sales: await getConfiguredChannel(account.channel).getSales(account, from, cuit), account }
             } catch (err) {
                 // Una cuenta con problemas no impide ver las ventas de las otras
                 if (!(err instanceof ChannelError)) throw err
                 accountErrors.push(`${account.name}: ${err.message}`)
-                return []
+                if (isOrders) uncheckedAccounts.push(account.name)
+                return { isOrders, sales: [], account }
             }
+        }))
+
+        // El cobro de una venta de otra cuenta no se muestra: la venta tiene los productos y el comprador
+        const orderPayments = new Set(salesByAccount.filter(({ isOrders }) => isOrders)
+            .flatMap(({ sales }) => sales).flatMap(({ paymentIds = [] }) => paymentIds))
+        const review = uncheckedAccounts.length
+            ? `No pudimos comprobar si es el cobro de una venta de ${uncheckedAccounts.join(' o ')}` : undefined
+        const visibleSales = await Promise.all(salesByAccount.map(({ isOrders, sales, account }) => {
+            const visible = isOrders
+                ? sales.filter(({ createdAt }) => !hasPayments || new Date(createdAt) >= since)
+                : sales
+                    .filter(({ paymentIds }) => !paymentIds.some((id) => orderPayments.has(id)))
+                    .map((sale) => ({ ...sale, review: [sale.review, review].filter(Boolean).join('. ') || undefined }))
+            return this.addInvoices(visible, account, cuitId, organization)
         }))
 
         return {
             accounts: accounts.map(({ channel, accountId, name }) => ({ channel, accountId, name })),
-            sales: salesByAccount.flat().sort((prev, next) => new Date(next.createdAt) - new Date(prev.createdAt)),
+            sales: visibleSales.flat().sort((prev, next) => new Date(next.createdAt) - new Date(prev.createdAt)),
             errors: accountErrors,
         }
     }
 
-    static async listAccountSales(account, cuit, cuitId, since) {
+    // Agrega a cada venta de una cuenta el estado de su factura
+    static async addInvoices(sales, account, cuitId, organization) {
         const { channel, accountId, name } = account
-        const sales = await getConfiguredChannel(channel).getSales(account, since, cuit)
+        const orderByPayment = new Map(sales.flatMap(({ orderId, paymentIds = [] }) =>
+            paymentIds.map((id) => [getPaymentKey(organization, id), orderId])))
         const invoices = await invoiceModel.find({
-            'saleOrder.channel': channel,
-            'saleOrder.accountId': accountId,
-            'saleOrder.orderId': { $in: sales.map(({ orderId }) => orderId) },
+            $or: [
+                {
+                    'saleOrder.channel': channel,
+                    'saleOrder.accountId': accountId,
+                    'saleOrder.orderId': { $in: sales.map(({ orderId }) => orderId) },
+                },
+                // El mismo cobro, facturado desde otro canal
+                { paymentKeys: { $in: [...orderByPayment.keys()] } },
+            ],
         }).sort({ createdAt: 1 })
+
+        const isFromAccount = ({ saleOrder }) => saleOrder?.channel === channel && saleOrder.accountId === accountId
+        const getOrderIds = (invoice) => (isFromAccount(invoice)
+            ? [invoice.saleOrder.orderId]
+            : (invoice.paymentKeys || []).map((key) => orderByPayment.get(key)).filter(Boolean))
 
         // Vale la factura vigente. Si no hay, la última rechazada
         const invoiceByOrder = new Map()
         invoices.forEach((invoice) => {
-            const { orderId } = invoice.saleOrder
             const isOwn = String(invoice.cuit) === String(cuitId)
-            if (invoice.saleKey || (isOwn && !invoiceByOrder.get(orderId)?.saleKey)) invoiceByOrder.set(orderId, invoice)
+            getOrderIds(invoice).forEach((orderId) => {
+                if (invoice.saleKey || (isOwn && !invoiceByOrder.get(orderId)?.saleKey)) invoiceByOrder.set(orderId, invoice)
+            })
         })
 
         return sales
             .map((sale) => ({ sale, invoice: invoiceByOrder.get(sale.orderId) }))
             .filter(({ sale, invoice }) => sale.paid || invoice?.saleKey)
+            // Un cobro ya facturado como venta de otro canal
+            .filter(({ invoice }) => !isOnlyPayments(account) || !invoice || isFromAccount(invoice))
             .map(({ sale, invoice }) => {
                 const status = getSaleStatus(invoice, cuitId)
                 // Sin borrador, a la venta le falta el envío y el nombre fiscal del comprador. La factura los tiene
@@ -244,7 +301,9 @@ class SalesService {
             date: new Date(),
             status: 'PENDING',
             version: 'v2',
-            saleOrder: { channel: channelId, accountId: account.accountId, orderId: sale.orderId, number: sale.number },
+            saleOrder: {
+                channel: channelId, accountId: account.accountId, orderId: sale.orderId, number: sale.number, paymentIds: sale.paymentIds,
+            },
         })
     }
 }
