@@ -12,7 +12,7 @@ class BalanceController {
                 throw errors.NotFoundError('Cuit no registrado en la organización')
             }
             await BalanceService.batchCreation(balances, id)
-            return res.status(200).json({message: 'Balance agregado correctamente'})
+            return res.status(200).json({message: 'Facturación importada correctamente'})
         } catch (err) {
             if(err instanceof errors.NotFoundError) {
                 return res.status(404).json({message: err.message})
@@ -21,7 +21,7 @@ class BalanceController {
                 return res.status(400).json({message: err.message})
             }
             console.log(err)
-            return res.status(500).json({message: 'No se pudo agregar el balance al cuit'})
+            return res.status(500).json({message: 'No se pudo importar la facturación'})
         }
     }
     static async getAllBalances(req, res) {
@@ -38,7 +38,7 @@ class BalanceController {
                 return res.status(404).json({message: err.message})
             }
             console.log(err)
-            return res.status(500).json({message: 'No se pudo obtener el balance del cuit'})
+            return res.status(500).json({message: 'No se pudo obtener la facturación del CUIT'})
         }
     }
 }

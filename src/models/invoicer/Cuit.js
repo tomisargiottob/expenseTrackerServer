@@ -24,6 +24,8 @@ const cuitSchema = new mongoose.Schema({
         type : String,
         required : true
     },
+    // Solo para monotributistas, y opcional. Ver monotributoCategories en constants/AFIP.js
+    monotributoCategory: String,
     salePoint: {
         type: String,
         required: true,       

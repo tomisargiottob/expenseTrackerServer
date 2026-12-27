@@ -37,6 +37,9 @@ export const vatConditionLabels = {
     16: 'Monotributo Trabajador Independiente Promovido',
 }
 
+// Los topes de cada categoría están en el frontend (class/Profile/types/MonotributoCategories.ts)
+export const monotributoCategories = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K']
+
 export const DNI_DOCUMENT_TYPE = '96'
 // Consumidor final sin identificar
 export const FINAL_CONSUMER_DOCUMENT_TYPE = '99'
