@@ -66,17 +66,24 @@ test('does not update the CUIT if the invoices could not keep their data', async
 test('ignores the CUIT and everything else that cannot be edited', async () => {
     const res = await update({
         ...valid, cuit: '20-99999999-9', organization: 'org-other', delegated: true, delegationApprovedAt: new Date(),
-        certificate: 'c', privateKey: 'k', monotributoCategory: 'K',
+        certificate: 'c', privateKey: 'k',
     })
     assert.equal(res.statusCode, 200)
     assert.deepEqual(Object.keys(calls[1][2].$set).sort(), Object.keys(saved).sort())
     assert.equal(res.body.cuit, '20-11111111-2')
 })
 
+test('a monotributista can change or clear the category', async () => {
+    assert.equal((await update({ ...valid, monotributoCategory: 'K' })).body.monotributoCategory, 'K')
+    assert.equal((await update({ ...valid, monotributoCategory: null })).body.monotributoCategory, null)
+})
+
 test('a responsable inscripto loses the Monotributo category', async () => {
-    const res = await update({ ...valid, registerType: 'RESPONSABLE_INSCRIPTO' })
-    assert.equal(res.statusCode, 200)
-    assert.equal('monotributoCategory' in res.body, false)
+    for (const change of [{}, { monotributoCategory: 'K' }]) {
+        const res = await update({ ...valid, ...change, registerType: 'RESPONSABLE_INSCRIPTO' })
+        assert.equal(res.statusCode, 200)
+        assert.equal('monotributoCategory' in res.body, false)
+    }
 })
 
 test('rejects invalid data without changing anything', async () => {
@@ -84,6 +91,7 @@ test('rejects invalid data without changing anything', async () => {
         { fullname: ' ' }, { fullname: { $ne: null } }, { address: '' }, { address: undefined },
         { registerType: 'OTRO' }, { salePoint: '3' }, { salePoint: '000003' }, { salePoint: ['00003'] }, { salePoint: 3 },
         { initAct: '' }, { initAct: 'ayer' }, { initAct: null }, { vat: 20 }, { vat: '21' }, { vat: undefined },
+        { monotributoCategory: 'L' }, { monotributoCategory: '' }, { monotributoCategory: { $ne: null } },
     ]) {
         const res = await update({ ...valid, ...change })
         assert.equal(res.statusCode, 400, JSON.stringify(change))
