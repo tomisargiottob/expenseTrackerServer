@@ -19,7 +19,7 @@ const parseText = (value, message) => {
 
 // Solo lo que se puede editar: el resto de lo que llegue, incluido el CUIT, se descarta.
 // Las reglas se repiten en el frontend (components/CuitForm)
-const parseCuitData = ({fullname, address, registerType, salePoint, initAct, vat}) => {
+const parseCuitData = ({fullname, address, registerType, salePoint, initAct, vat, monotributoCategory}) => {
     if(!registerTypes.includes(registerType)) throw new errors.ValidationError('Elegí el tipo de registro')
     if(typeof salePoint !== 'string' || !/^\d{5}$/.test(salePoint)) {
         throw new errors.ValidationError('El punto de venta debe tener 5 dígitos')
@@ -30,6 +30,11 @@ const parseCuitData = ({fullname, address, registerType, salePoint, initAct, vat
     if(!Object.values(vatRates).includes(vat)) {
         throw new errors.ValidationError('Elegí un porcentaje de IVA permitido por AFIP')
     }
+    // Es opcional: con null se borra y, si no llega, queda la que tenía
+    const hasCategory = registerType === 'MONOTRIBUTO' && monotributoCategory !== undefined
+    if(hasCategory && monotributoCategory !== null && !monotributoCategories.includes(monotributoCategory)) {
+        throw new errors.ValidationError('Elegí una categoría de Monotributo válida')
+    }
     return {
         fullname: parseText(fullname, 'Ingresá el nombre completo'),
         address: parseText(address, 'Ingresá la dirección comercial'),
@@ -37,6 +42,7 @@ const parseCuitData = ({fullname, address, registerType, salePoint, initAct, vat
         salePoint,
         initAct: new Date(initAct),
         vat,
+        ...(hasCategory && {monotributoCategory}),
     }
 }
 
