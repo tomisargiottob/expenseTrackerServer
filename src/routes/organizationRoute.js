@@ -11,6 +11,7 @@ import InvoiceController from '../controllers/invoicer/invoices';
 import BalanceController from '../controllers/invoicer/balance';
 import PaymentController from '../controllers/payments';
 import SalesController from '../controllers/invoicer/sales';
+import { CustomerController, ProductController } from '../controllers/invoicer/catalog';
 
 const router = express.Router();
 const paymentController = new PaymentController()
@@ -67,6 +68,16 @@ router.get('/organizations/:organizationId/cuits/:id/invoices',getUser, InvoiceC
 router.post('/organizations/:organizationId/cuits/:id/invoices/:invoiceId/verification',getUser, InvoiceController.verifyInvoice)
 router.get('/organizations/:organizationId/cuits/:id/invoices/:invoiceId/pdf',getUser, InvoiceController.getInvoicePdf)
 router.post('/organizations/:organizationId/cuits/:id/invoices/:invoiceId/email',getUser, InvoiceController.sendInvoiceEmail)
+
+// Clientes y productos de cada CUIT
+router.get('/organizations/:organizationId/cuits/:id/customers',getUser, CustomerController.getAll)
+router.post('/organizations/:organizationId/cuits/:id/customers',getUser, CustomerController.create)
+router.put('/organizations/:organizationId/cuits/:id/customers/:itemId',getUser, CustomerController.update)
+router.delete('/organizations/:organizationId/cuits/:id/customers/:itemId',getUser, CustomerController.remove)
+router.get('/organizations/:organizationId/cuits/:id/products',getUser, ProductController.getAll)
+router.post('/organizations/:organizationId/cuits/:id/products',getUser, ProductController.create)
+router.put('/organizations/:organizationId/cuits/:id/products/:itemId',getUser, ProductController.update)
+router.delete('/organizations/:organizationId/cuits/:id/products/:itemId',getUser, ProductController.remove)
 
 // Canales de venta (Tiendanube, Mercado Libre, Mercado Pago)
 router.get('/organizations/:organizationId/cuits/:id/integrations',getUser, SalesController.getIntegrations)

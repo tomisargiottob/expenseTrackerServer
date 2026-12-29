@@ -8,7 +8,7 @@ const MAX_DRAFTS = 50
 // common-errors antepone "Not Found:" al mensaje. entity_name es el texto original
 export const getMessage = (err) => (err instanceof errors.NotFoundError ? err.entity_name : err.message)
 
-const handle = (action, fallbackMessage) => async (req, res) => {
+export const handle = (action, fallbackMessage) => async (req, res) => {
     try {
         await action(req, res)
     } catch (err) {

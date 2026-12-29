@@ -3,6 +3,8 @@ import errors from 'common-errors'
 import Invoice from "../models/invoicer/Invoice";
 import Balance from '../models/invoicer/Balance';
 import SalesAccount from '../models/invoicer/SalesAccount';
+import Customer from '../models/invoicer/Customer';
+import Product from '../models/invoicer/Product';
 import { getIssuer } from '../utils/issuer';
 class CuitService {
     static async one(organization, _id) {
@@ -73,6 +75,8 @@ class CuitService {
         await Invoice.deleteMany({cuit: id})
         await Balance.deleteMany({cuit: id})
         await SalesAccount.deleteMany({cuit: id})
+        await Customer.deleteMany({cuit: id})
+        await Product.deleteMany({cuit: id})
         await Cuit.findOneAndRemove({organization: organizationid, _id: id})
     }
 }

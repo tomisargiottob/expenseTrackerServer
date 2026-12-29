@@ -2,6 +2,7 @@ import AFIPService from "../../services/AFIPService";
 import errors from 'common-errors'
 import InvoiceService from "../../services/invoiceService"
 import CuitService from "../../services/cuitService";
+import CatalogService from "../../services/catalogService";
 import InvoiceDeliveryService, { parseRecipient } from "../../services/invoiceDeliveryService";
 import { getMessage } from "./sales";
 
@@ -22,11 +23,19 @@ class InvoiceController{
 
     static async createInvoice(req, res) {
         try {
-            const {invoiceData} = req.body;
+            const {invoiceData, saveToCatalog} = req.body;
             const {id} = req.params
             const {organization} = res.locals.user
             const mailTo = parseRecipient(invoiceData.mailTo)
             const [invoice] = await afipService.createAFIPInvoice(id, organization, {...invoiceData, mailTo})
+            if(saveToCatalog === true) {
+                // La factura ya se emitió: si falla no se responde con error, para que no la emitan otra vez
+                try {
+                    await CatalogService.saveFromInvoice(id, {...invoiceData, mailTo})
+                } catch (err) {
+                    console.error(`No se pudieron guardar el cliente y los productos: ${err.message}`)
+                }
+            }
             let mailError
             if(mailTo) {
                 // La factura ya se emitió: si falla el correo no se responde con error, para que no la emitan otra vez
