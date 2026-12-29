@@ -5,6 +5,7 @@ import errors from 'common-errors'
 import { createSamplePdf, parseInvoiceDesign } from '../../services/invoiceDesign';
 import { getMessage } from './sales';
 import { monotributoCategories } from '../../constants/AFIP';
+import { parseAlerts } from '../../services/monotributoAlertService';
 import { vatRates } from '../../utils/invoiceTotals';
 
 const isValidCuit = (cuit) => /^\d{11}$/.test(String(cuit).replace(/-/g, ''))
@@ -187,6 +188,28 @@ class CuitController {
             }
             console.error(err.message)
             return res.status(500).json({message: 'No se pudo guardar la categoría'})
+        }
+    }
+    // Con una lista vacía se desactivan
+    static async updateMonotributoAlerts(req, res) {
+        try {
+            const {organization} = res.locals.user
+            const {id} = req.params
+            const alerts = parseAlerts(req.body.monotributoAlerts)
+            const {registerType} = await CuitService.one(organization, id)
+            if(registerType !== 'MONOTRIBUTO') {
+                return res.status(400).json({message: 'Solo los monotributistas tienen alertas de facturación'})
+            }
+            return res.status(200).json(await CuitService.updateMonotributoAlerts(organization, id, alerts))
+        } catch (err) {
+            if(err instanceof errors.NotFoundError) {
+                return res.status(404).json({message: getMessage(err)})
+            }
+            if(err instanceof errors.ValidationError) {
+                return res.status(400).json({message: err.message})
+            }
+            console.error(err.message)
+            return res.status(500).json({message: 'No se pudieron guardar las alertas'})
         }
     }
     static async requestDelegation(req, res) {

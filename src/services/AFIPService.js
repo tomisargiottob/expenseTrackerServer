@@ -17,6 +17,7 @@ import cuitModel from '../models/invoicer/Cuit';
 import invoiceModel from '../models/invoicer/Invoice';
 import salesAccountModel from '../models/invoicer/SalesAccount';
 import BalanceService from './balanceService';
+import MonotributoAlertService from './monotributoAlertService';
 import { getDelegatedTicket } from './delegatedTicket';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -284,7 +285,10 @@ class AFIPService {
           throw new Error(errorReason)
         }
         await invoiceModel.updateOne({_id: invoice._id},{status: 'PROCESSED', cae: result.FECAESolicitarResult?.FeDetResp?.FECAEDetResponse[0]?.CAE, caeExpirationDate: result.FECAESolicitarResult?.FeDetResp?.FECAEDetResponse[0]?.CAEFchVto})
-        await BalanceService.create({date: data.date, amount: creditTypes.includes(data.invoiceType) ? -(totalAmount + totalIva) : (totalAmount + totalIva), cuit: cuitId })
+        const amount = creditTypes.includes(data.invoiceType) ? -(totalAmount + totalIva) : (totalAmount + totalIva)
+        await BalanceService.create({date: data.date, amount, cuit: cuitId })
+        // Sin await: el correo no demora la respuesta
+        MonotributoAlertService.check(cuit, amount)
         return [invoice, cuit];
       } catch (err) {
         console.error(err.message)
@@ -343,8 +347,9 @@ class AFIPService {
       const { modifiedCount } = await invoiceModel.updateOne({_id: invoice._id, status: 'PENDING'}, update)
       // Si otra verificación se adelantó, el balance ya está registrado
       if(modifiedCount && isSameInvoice) {
-        const amount = totalAmount + totalIva
-        await BalanceService.create({date: invoice.date, amount: creditTypes.includes(invoice.invoiceType) ? -amount : amount, cuit: cuitId})
+        const amount = creditTypes.includes(invoice.invoiceType) ? -(totalAmount + totalIva) : (totalAmount + totalIva)
+        await BalanceService.create({date: invoice.date, amount, cuit: cuitId})
+        MonotributoAlertService.check(cuit, amount)
       }
       return update.status
     }

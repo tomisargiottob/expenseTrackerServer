@@ -6,6 +6,7 @@ import SalesAccount from '../models/invoicer/SalesAccount';
 import Customer from '../models/invoicer/Customer';
 import Product from '../models/invoicer/Product';
 import { getIssuer } from '../utils/issuer';
+import MonotributoAlertService from './monotributoAlertService';
 class CuitService {
     static async one(organization, _id) {
         const cuit = await Cuit.findOne({organization, _id}).select({certificate: 0, privateKey: 0})
@@ -35,11 +36,19 @@ class CuitService {
         }
     }
     static async updateMonotributoCategory(organization, _id, monotributoCategory) {
-        const { matchedCount } = await Cuit.updateOne({organization, _id}, {monotributoCategory})
+        return this.updateMonotributo(organization, _id, {monotributoCategory})
+    }
+    static async updateMonotributoAlerts(organization, _id, monotributoAlerts) {
+        return this.updateMonotributo(organization, _id, {monotributoAlerts})
+    }
+    static async updateMonotributo(organization, _id, changes) {
+        const { matchedCount } = await Cuit.updateOne({organization, _id}, changes)
         if(!matchedCount) {
             throw new errors.NotFoundError('Cuit no registrado para el usuario')
         }
-        return this.one(organization, _id)
+        const updated = await this.one(organization, _id)
+        await MonotributoAlertService.sync(updated)
+        return updated
     }
     static async update(organization, _id, cuitData) {
         const current = await this.one(organization, _id)
@@ -47,9 +56,11 @@ class CuitService {
         await Invoice.updateMany({cuit: String(_id), issuer: {$exists: false}}, {issuer: getIssuer(current)})
         await Cuit.updateOne({organization, _id}, {
             $set: cuitData,
-            ...(cuitData.registerType !== 'MONOTRIBUTO' && {$unset: {monotributoCategory: 1}}),
+            ...(cuitData.registerType !== 'MONOTRIBUTO' && {$unset: {monotributoCategory: 1, monotributoAlerted: 1}}),
         })
-        return this.one(organization, _id)
+        const updated = await this.one(organization, _id)
+        if(updated.monotributoCategory !== current.monotributoCategory) await MonotributoAlertService.sync(updated)
+        return updated
     }
     // Solo registra el pedido: el CUIT sigue con su certificado hasta que se aprueba. Ver scripts/approveDelegation.js
     static async requestDelegation(organization, _id) {

@@ -60,6 +60,7 @@ router.put('/organizations/:organizationId/cuits/:id/invoiceDesign',getUser, Cui
 router.post('/organizations/:organizationId/cuits/:id/invoiceDesign/preview',getUser, CuitController.previewInvoiceDesign)
 
 router.put('/organizations/:organizationId/cuits/:id/monotributoCategory',getUser, CuitController.updateMonotributoCategory)
+router.put('/organizations/:organizationId/cuits/:id/monotributoAlerts',getUser, CuitController.updateMonotributoAlerts)
 router.post('/organizations/:organizationId/cuits/:id/delegation',getUser, CuitController.requestDelegation)
 router.get('/organizations/:organizationId/cuits/:id/login',getUser, AFIPController.getCMSToken)
 
