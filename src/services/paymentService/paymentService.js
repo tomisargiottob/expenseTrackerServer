@@ -4,16 +4,13 @@ import OrganizationModel from '../../models/Organization'
 import errors from 'common-errors'
 import { differenceInDays} from 'date-fns'
 import { isValidEmail } from '../../utils/email'
+import { getQuote } from '../../utils/pricing'
+import { pricing } from '../../constants/pricing'
 
 const TRIAL_DAYS = 15
-// El mismo límite está en el frontend (layouts/Profile)
-const MAX_CUITS = 99
 // Cuánto vale el último estado consultado para facturar sin volver a preguntarle a Mercado Pago
 const STATUS_MAX_AGE = 10 * 60 * 1000
 const STATUS_TIMEOUT = 5000
-
-// Precio mensual de cada cuit, en pesos. El frontend muestra este mismo valor.
-const getCuitPrice = () => Number(process.env.PRICING_BASIC)
 
 const isExempt = ({ createdAt, freeAccount }) => Boolean(freeAccount) || differenceInDays(new Date(), createdAt) < TRIAL_DAYS
 
@@ -38,8 +35,8 @@ const fetchStatus = async (suscriptionId) => {
 
 class PaymentService {
     async createSubscription(amount, user, payerEmail = user.email) {
-        if (!Number.isInteger(amount) || amount < 1 || amount > MAX_CUITS) {
-            throw new errors.ValidationError(`Ingresá una cantidad de CUIT entre 1 y ${MAX_CUITS}.`)
+        if (!Number.isInteger(amount) || amount < 1 || amount > pricing.maxCuits) {
+            throw new errors.ValidationError(`Ingresá una cantidad de CUIT entre 1 y ${pricing.maxCuits}.`)
         }
         const email = typeof payerEmail === 'string' ? payerEmail.trim().toLowerCase() : ''
         if (!isValidEmail(email)) {
@@ -51,11 +48,12 @@ class PaymentService {
         }
         const organization = await OrganizationModel.findById(user.organization)
         const { suscriptionId } = organization
-        const reason = `Suscripción de ${amount} CUIT`
+        const { cuits: planCuits, price } = getQuote(amount)
+        const reason = `Suscripción de ${planCuits} CUIT`
         const auto_recurring = {
             frequency: 1,
             frequency_type: "months",
-            transaction_amount: amount * getCuitPrice(),
+            transaction_amount: price,
             currency_id: "ARS"
         }
 
@@ -87,8 +85,8 @@ class PaymentService {
         }
         // El límite cambia recién cuando Mercado Pago autoriza la suscripción
         await OrganizationModel.updateOne({_id: organization._id}, newStatus === 'authorized'
-            ? { $set: {...saved, maxCuits: amount}, $unset: {pendingMaxCuits: 1} }
-            : { $set: {...saved, pendingMaxCuits: amount} })
+            ? { $set: {...saved, maxCuits: planCuits}, $unset: {pendingMaxCuits: 1} }
+            : { $set: {...saved, pendingMaxCuits: planCuits} })
         return suscription
     }
     // Consulta el estado en Mercado Pago, lo guarda y, si está autorizada, habilita la cantidad de cuits pendiente.
@@ -143,7 +141,7 @@ class PaymentService {
             paymentRequired: !hasSubscription && !isExempt(organization),
             hasSubscription,
             payerEmail: organization.suscriptionEmail || '',
-            cuitPrice: getCuitPrice(),
+            pricing,
         }
     }
 }
