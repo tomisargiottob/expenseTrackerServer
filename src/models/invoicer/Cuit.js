@@ -33,6 +33,8 @@ const cuitSchema = new mongoose.Schema({
     },
     // El mayor de esos porcentajes que ya se avisó
     monotributoAlerted: Number,
+    // WhatsApp del cliente, para escribirle desde la visión global. Opcional. Ver utils/phone.js
+    phone: String,
     salePoint: {
         type: String,
         required: true,       

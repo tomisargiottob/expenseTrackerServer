@@ -12,6 +12,7 @@ import InvoiceBatchController from '../controllers/invoicer/invoiceBatches';
 import RecurringInvoiceController from '../controllers/invoicer/recurringInvoices';
 import BalanceController from '../controllers/invoicer/balance';
 import OverviewController from '../controllers/invoicer/overview';
+import PurchaseVatController from '../controllers/invoicer/purchaseVat';
 import PaymentController from '../controllers/payments';
 import SalesController from '../controllers/invoicer/sales';
 import { CustomerController, ProductController } from '../controllers/invoicer/catalog';
@@ -115,6 +116,9 @@ router.post('/organizations/:organizationId/cuits/:id/sales/:channel/:accountId/
 router.get('/organizations/:organizationId/cuits/:id/balances',getUser, BalanceController.getAllBalances)
 router.post('/organizations/:organizationId/cuits/:id/balances',getUser, BalanceController.batchBalanceCreate)
 
+
+// El IVA de las compras de un mes (yyyy-MM), para estimar el saldo en la visión global
+router.put('/organizations/:organizationId/cuits/:id/purchaseVat/:period',getUser, PurchaseVatController.update)
 
 router.get('/organizations/:organizationId/cuits/:id/invoiceNumber',getUser, AFIPController.getNextInvoiceNumber)
 

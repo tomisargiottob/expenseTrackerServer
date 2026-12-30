@@ -7,6 +7,7 @@ import { getMessage } from './sales';
 import { monotributoCategories } from '../../constants/AFIP';
 import { parseAlerts } from '../../services/monotributoAlertService';
 import { vatRates } from '../../utils/invoiceTotals';
+import { parsePhone } from '../../utils/phone';
 
 const isValidCuit = (cuit) => /^\d{11}$/.test(String(cuit).replace(/-/g, ''))
 
@@ -20,7 +21,7 @@ const parseText = (value, message) => {
 
 // Solo lo que se puede editar: el resto de lo que llegue, incluido el CUIT, se descarta.
 // Las reglas se repiten en el frontend (components/CuitForm)
-const parseCuitData = ({fullname, address, registerType, salePoint, initAct, vat, monotributoCategory}) => {
+const parseCuitData = ({fullname, address, registerType, salePoint, initAct, vat, monotributoCategory, phone}) => {
     if(!registerTypes.includes(registerType)) throw new errors.ValidationError('Elegí el tipo de registro')
     if(typeof salePoint !== 'string' || !/^\d{5}$/.test(salePoint)) {
         throw new errors.ValidationError('El punto de venta debe tener 5 dígitos')
@@ -44,6 +45,8 @@ const parseCuitData = ({fullname, address, registerType, salePoint, initAct, vat
         initAct: new Date(initAct),
         vat,
         ...(hasCategory && {monotributoCategory}),
+        // Igual que la categoría
+        ...(phone !== undefined && {phone: parsePhone(phone)}),
     }
 }
 
@@ -73,6 +76,7 @@ class CuitController {
                 staticVat,
                 vat,
                 monotributoCategory,
+                phone,
             } = req.body;
             // Sin certificado propio, el CUIT se conecta por delegación
             const delegated = !certificate && !privateKey
@@ -86,6 +90,7 @@ class CuitController {
             if(isMonotributo && monotributoCategory && !monotributoCategories.includes(monotributoCategory)) {
                 return res.status(400).json({message: 'Elegí una categoría de Monotributo válida'})
             }
+            const parsedPhone = parsePhone(phone ?? null) ?? undefined
             if(delegated && !isDelegationConfigured()) {
                 return res.status(503).json({message: 'La conexión por delegación no está disponible por el momento'})
             }
@@ -108,9 +113,13 @@ class CuitController {
                 staticVat,
                 vat,
                 monotributoCategory: (isMonotributo && monotributoCategory) || undefined,
+                phone: parsedPhone,
             })
             return res.status(200).json({message: 'Cuit agregado correctamente'})
         } catch (err) {
+            if(err instanceof errors.ValidationError) {
+                return res.status(400).json({message: err.message})
+            }
             console.log(err)
             if(err instanceof errors.AlreadyInUseError) {
                 return res.status(400).json({message: err.message})

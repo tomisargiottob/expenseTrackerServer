@@ -2,24 +2,18 @@ import forge from 'node-forge'
 import { creditTypes } from '../constants/AFIP'
 import cuitModel from '../models/invoicer/Cuit'
 import invoiceModel from '../models/invoicer/Invoice'
-import { toArgentineDay } from '../utils/dates'
 import { getVatTypes, roundDecimals } from '../utils/invoiceTotals'
 import { withIssuer } from '../utils/issuer'
+import { getCurrentMonth, getPeriodRange, getVatDueDate, getVatPeriod } from '../utils/vatPeriod'
 import BalanceService from './balanceService'
 import CuitService from './cuitService'
+import PurchaseVatService from './purchaseVatService'
 import RecurringInvoiceStore from './recurringInvoiceStore'
 
 // Los comprobantes C no discriminan IVA
 const VAT_INVOICE_TYPES = ['A', 'B', 'NOTA_CREDITO_A', 'NOTA_CREDITO_B']
 
-// El mes en curso en Argentina. Las fechas de las facturas son días guardados como medianoche UTC
-const getMonthRange = (now) => {
-    const today = toArgentineDay(now)
-    const getMonthStart = (offset) => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + offset, 1))
-    return { $gte: getMonthStart(0), $lt: getMonthStart(1) }
-}
-
-// El débito fiscal del mes, { [cuitId]: importe }. Las notas de crédito restan
+// El débito fiscal de un mes, { [cuitId]: importe }. Las notas de crédito restan
 const getMonthVats = async (cuits, date) => {
     if (!cuits.length) return {}
     const cuitsById = Object.fromEntries(cuits.map((cuit) => [String(cuit._id), cuit]))
@@ -66,12 +60,16 @@ class OverviewService {
         const cuits = await CuitService.all({ organization })
         if (!cuits.length) return []
         const cuitIds = cuits.map(({ _id }) => String(_id))
-        const month = getMonthRange(now)
+        const month = getPeriodRange(getCurrentMonth(now))
+        const period = getVatPeriod(now)
         const isRegistered = ({ registerType }) => registerType === 'RESPONSABLE_INSCRIPTO'
+        const registered = cuits.filter(isRegistered)
 
-        const [billed, monthVats, countInvoices, expirations, invoicesToApprove] = await Promise.all([
+        const [billed, monthVats, salesVats, purchases, countInvoices, expirations, invoicesToApprove] = await Promise.all([
             BalanceService.getLastYearTotals(cuitIds),
-            getMonthVats(cuits.filter(isRegistered), month),
+            getMonthVats(registered, month),
+            getMonthVats(registered, getPeriodRange(period)),
+            PurchaseVatService.getByCuit(registered.map(({ _id }) => _id), period),
             countInvoicesToReview(cuitIds, month),
             getCertificateExpirations(cuits.filter(({ delegated }) => !delegated)),
             RecurringInvoiceStore.countRunsToApprove(cuitIds),
@@ -82,7 +80,15 @@ class OverviewService {
             return {
                 ...cuit,
                 billed: billed[id] ?? 0,
+                // TODO: quitar cuando ya nadie use la versión de la app que mostraba el IVA del mes en curso
                 monthVat: isRegistered(cuit) ? monthVats[id] ?? 0 : null,
+                // El período de IVA que hay que presentar. Los monotributistas no tienen
+                vatReturn: isRegistered(cuit) ? {
+                    period,
+                    dueDate: getVatDueDate(period, cuit),
+                    sales: salesVats[id] ?? 0,
+                    purchases: purchases[id] ?? null,
+                } : null,
                 pendingInvoices: countInvoices(id, 'PENDING'),
                 rejectedInvoices: countInvoices(id, 'REJECTED'),
                 invoicesToApprove: invoicesToApprove[id] ?? 0,

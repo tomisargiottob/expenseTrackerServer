@@ -6,6 +6,7 @@ import Balance from '../models/invoicer/Balance';
 import SalesAccount from '../models/invoicer/SalesAccount';
 import Customer from '../models/invoicer/Customer';
 import Product from '../models/invoicer/Product';
+import PurchaseVat from '../models/invoicer/PurchaseVat';
 import RecurringInvoice from '../models/invoicer/RecurringInvoice';
 import RecurringInvoiceRun from '../models/invoicer/RecurringInvoiceRun';
 import { getIssuer } from '../utils/issuer';
@@ -96,6 +97,7 @@ class CuitService {
         await SalesAccount.deleteMany({cuit: id})
         await Customer.deleteMany({cuit: id})
         await Product.deleteMany({cuit: id})
+        await PurchaseVat.deleteMany({cuit: id})
         await Cuit.findOneAndRemove({organization: organizationid, _id: id})
     }
 }

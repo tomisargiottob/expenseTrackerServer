@@ -6,6 +6,7 @@ import OverviewService from '../src/services/overviewService'
 import balanceModel from '../src/models/invoicer/Balance'
 import cuitModel from '../src/models/invoicer/Cuit'
 import invoiceModel from '../src/models/invoicer/Invoice'
+import purchaseVatModel from '../src/models/invoicer/PurchaseVat'
 import recurringInvoiceRunModel from '../src/models/invoicer/RecurringInvoiceRun'
 
 const OWNER = 'org-owner'
@@ -76,6 +77,11 @@ recurringInvoiceRunModel.aggregate = async ([{ $match }]) => {
     return runs.filter(({ _id }) => $match.cuit.$in.includes(_id))
 }
 
+let purchases = []
+purchaseVatModel.find = ({ cuit, period }) => ({
+    lean: async () => purchases.filter((item) => cuit.$in.includes(item.cuit) && item.period === period),
+})
+
 const createInvoice = (overrides) => ({
     cuit: REGISTERED, status: 'PROCESSED', invoiceType: 'A', date: '2026-12-15T00:00:00.000Z',
     items: [{ units: 1, unitValue: 121, iva: '21' }], ...overrides,
@@ -86,7 +92,7 @@ const setup = ({ mono, registered, ...data } = {}) => {
     const base = { organization: OWNER, certificate: PEM, privateKey: 'secret-key', vat: 21 }
     cuits = [
         { ...base, _id: MONO, registerType: 'MONOTRIBUTO', monotributoCategory: 'B', ...mono },
-        { ...base, _id: REGISTERED, registerType: 'RESPONSABLE_INSCRIPTO', ...registered },
+        { ...base, _id: REGISTERED, cuit: '30-11111111-4', registerType: 'RESPONSABLE_INSCRIPTO', ...registered },
         { ...base, _id: '64b000000000000000000009', organization: 'org-other', registerType: 'MONOTRIBUTO' },
     ]
 }
@@ -176,6 +182,31 @@ test('the month is the one in Argentina', async () => {
     // 31/12 a las 22 en Argentina: en UTC ya es enero
     assert.equal((await getOverview(new Date('2027-01-01T01:00:00.000Z'))).registered.monthVat, 42)
     assert.equal((await getOverview(new Date('2027-01-01T04:00:00.000Z'))).registered.monthVat, 21)
+})
+
+test('returns the VAT to declare, with its due date and purchases', async () => {
+    setup({
+        invoices: [
+            createInvoice({ date: '2026-11-30T00:00:00.000Z' }), createInvoice(), createInvoice(),
+            createInvoice({ date: '2027-01-04T00:00:00.000Z' }),
+        ],
+    })
+    const now = new Date('2027-01-15T15:00:00.000Z')
+    let { mono, registered } = await getOverview(now)
+    assert.equal(mono.vatReturn, null)
+    assert.deepEqual(registered.vatReturn, { period: '2026-12', dueDate: new Date('2027-01-20'), sales: 42, purchases: null })
+
+    // La alícuota del CUIT sigue como estaba: con ella se factura
+    assert.deepEqual([mono.vat, registered.vat], [21, 21])
+
+    const updatedAt = new Date('2027-01-04T15:00:00.000Z')
+    purchases = [
+        { cuit: REGISTERED, period: '2026-12', amount: 30, source: 'ARCA', updatedAt },
+        { cuit: REGISTERED, period: '2026-11', amount: 99, source: 'ARCA', updatedAt },
+    ]
+    registered = (await getOverview(now)).registered
+    purchases = []
+    assert.deepEqual(registered.vatReturn.purchases, { amount: 30, source: 'ARCA', updatedAt, complete: true })
 })
 
 test('counts every pending invoice and the ones rejected this month', async () => {
