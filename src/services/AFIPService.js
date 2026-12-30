@@ -202,6 +202,7 @@ class AFIPService {
         data.endDate = toArgentineDay(data.endDate)
         const invoice = await this.saveInvoice({...data, mailSentAt: undefined, saleOrder: undefined, saleKey: undefined, paymentKeys: undefined, ...sale, destinataryVatCondition, cuit: cuitId, issuer: getIssuer(cuit)})
         const {totalAmount, totalIva, vats, notTaxedAmount, excentAmount } = getVatTypes(data.items,cuit)
+        const total = roundDecimals(totalAmount + totalIva + notTaxedAmount + excentAmount)
         const parsedData = {
           'CantReg' 		: 1,
           'PtoVta' 		: cuit.salePoint,
@@ -212,7 +213,7 @@ class AFIPService {
           'CbteDesde' 	: data.number, // Numero de comprobante o numero del primer comprobante en caso de ser mas de uno
           'CbteHasta' 	: data.number, // Numero de comprobante o numero del ultimo comprobante en caso de ser mas de uno
           'CbteFch' 		: convertDateToAAAAMMDD(data.date), // (Opcional) Fecha del comprobante (yyyymmdd) o fecha actual si es nulo
-          'ImpTotal' 		: roundDecimals(totalAmount + totalIva + notTaxedAmount + excentAmount), // Importe total del comprobante
+          'ImpTotal' 		: total, // Importe total del comprobante
           'ImpTotConc' 	: notTaxedAmount, //importe no gravado
           'ImpNeto' 		: data.invoiceType === 'C' || data.invoiceType === 'NOTA_CREDITO_C' ? totalAmount + totalIva : totalAmount, // Importe neto gravado
           'ImpOpEx' 		: excentAmount, // importe exento
@@ -285,7 +286,8 @@ class AFIPService {
           throw new Error(errorReason)
         }
         await invoiceModel.updateOne({_id: invoice._id},{status: 'PROCESSED', cae: result.FECAESolicitarResult?.FeDetResp?.FECAEDetResponse[0]?.CAE, caeExpirationDate: result.FECAESolicitarResult?.FeDetResp?.FECAEDetResponse[0]?.CAEFchVto})
-        const amount = creditTypes.includes(data.invoiceType) ? -(totalAmount + totalIva) : (totalAmount + totalIva)
+        // Lo exento y lo no gravado también es facturación
+        const amount = creditTypes.includes(data.invoiceType) ? -total : total
         await BalanceService.create({date: data.date, amount, cuit: cuitId })
         // Sin await: el correo no demora la respuesta
         MonotributoAlertService.check(cuit, amount)
@@ -347,7 +349,7 @@ class AFIPService {
       const { modifiedCount } = await invoiceModel.updateOne({_id: invoice._id, status: 'PENDING'}, update)
       // Si otra verificación se adelantó, el balance ya está registrado
       if(modifiedCount && isSameInvoice) {
-        const amount = creditTypes.includes(invoice.invoiceType) ? -(totalAmount + totalIva) : (totalAmount + totalIva)
+        const amount = creditTypes.includes(invoice.invoiceType) ? -total : total
         await BalanceService.create({date: invoice.date, amount, cuit: cuitId})
         MonotributoAlertService.check(cuit, amount)
       }

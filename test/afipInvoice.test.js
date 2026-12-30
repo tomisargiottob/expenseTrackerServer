@@ -282,6 +282,34 @@ test('a discount lowers the total and the VAT', async () => {
     assert.equal(Math.round((net + vat) * 100), 14009)
 })
 
+test('exempt and untaxed items count as billed, both when issuing and when verifying', async () => {
+    const items = [
+        { description: 'Uno', units: 1, unitValue: 121, iva: 21 },
+        { description: 'Dos', units: 2, unitValue: 25, iva: 'Exento' },
+        { description: 'Tres', units: 1, unitValue: 30, iva: 'No gravado' },
+    ]
+    const balances = []
+    const { create } = BalanceService
+    const { updateOne } = invoiceModel
+    BalanceService.create = async ({ amount }) => { balances.push(amount) }
+    try {
+        await createService().createAFIPInvoice('cuit', 'org', invoiceData({ invoiceType: 'B', destinataryVatCondition: 5, items }))
+        assert.match(requestXml, /ImpTotal>201</)
+        await createService().createAFIPInvoice('cuit', 'org', invoiceData({
+            invoiceType: 'NOTA_CREDITO_B', destinataryVatCondition: 5, items, asociatedInvoice: 7,
+        }))
+
+        invoiceModel.findOne = async () => pending({ items })
+        const service = createService(issued({ total: 201 }))
+        invoiceModel.updateOne = async () => ({ modifiedCount: 1 })
+        assert.equal(await service.verifyInvoice('cuit', 'org', 'invoice'), 'PROCESSED')
+        assert.deepEqual(balances, [201, -201, 201])
+    } finally {
+        BalanceService.create = create
+        invoiceModel.updateOne = updateOne
+    }
+})
+
 test('verifying a pending invoice asks AFIP whether it was issued', async () => {
     const verify = async (response, invoice = pending()) => {
         invoiceModel.findOne = async () => invoice
