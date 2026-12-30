@@ -10,6 +10,8 @@ module.exports = {
       instances: 1,
       exec_mode: "fork",
       max_memory_restart: "400M",
+      // Time to finish the invoice being issued. See src/server.js
+      kill_timeout: 10000,
       env: {
         NODE_ENV: "development"
       },

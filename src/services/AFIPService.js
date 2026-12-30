@@ -17,6 +17,7 @@ import cuitModel from '../models/invoicer/Cuit';
 import invoiceModel from '../models/invoicer/Invoice';
 import salesAccountModel from '../models/invoicer/SalesAccount';
 import BalanceService from './balanceService';
+import CreditNoteService from './creditNoteService';
 import MonotributoAlertService from './monotributoAlertService';
 import { getDelegatedTicket } from './delegatedTicket';
 
@@ -38,7 +39,9 @@ function getAFIPErrors(response) {
 // Error 602 de AFIP: el comprobante consultado no existe
 const NOT_FOUND_CODE = 602
 // Antes de este tiempo AFIP todavía puede estar procesando la factura
-const VERIFICATION_DELAY = 2 * 60 * 1000
+export const VERIFICATION_DELAY = 2 * 60 * 1000
+// Sin un límite, un pedido que AFIP no contesta queda esperando para siempre
+const REQUEST_OPTIONS = {timeout: 60 * 1000}
 
 const getAuth = (authorization, cuit) => ({
   Token: authorization.token,
@@ -154,7 +157,7 @@ class AFIPService {
 
       const loginArguments = { in0: signedTRA };
       
-      const [ loginCmsResult ] = await soapClient.loginCmsAsync(loginArguments)
+      const [ loginCmsResult ] = await soapClient.loginCmsAsync(loginArguments, REQUEST_OPTIONS)
 
       const response = await xmlParser.parseStringPromise(loginCmsResult.loginCmsReturn); 
       const parsedResponse = {
@@ -202,6 +205,7 @@ class AFIPService {
           && total >= IDENTIFICATION_AMOUNT) {
           throw new errors.ValidationError('Desde $10.000.000 no se puede facturar a Consumidor Final sin identificar. Completá el nombre y el documento del cliente')
         }
+        if(creditTypes.includes(data.invoiceType)) await CreditNoteService.checkAvailable(cuit, data, total)
         const sale = await getSaleData(data, cuitId, organization)
         const authorization = await this.getCuitToken(cuitId, organization)
         data.number = parseInt(data.number)
@@ -280,7 +284,7 @@ class AFIPService {
         
         await this.connectClient()
     
-        let [ result ] = await this.soapClient['FECAESolicitarAsync']({...req, Auth: {Sign: authorization.sign, Token: authorization.token, Cuit: cuit.cuit.replaceAll('-','')}});
+        let [ result ] = await this.soapClient['FECAESolicitarAsync']({...req, Auth: {Sign: authorization.sign, Token: authorization.token, Cuit: cuit.cuit.replaceAll('-','')}}, REQUEST_OPTIONS);
 
         const response = result.FECAESolicitarResult
         // Si falla la autenticación o la validación general, AFIP responde solo con Errors, sin FeCabResp
@@ -335,7 +339,7 @@ class AFIPService {
       const [ result ] = await this.soapClient['FECompConsultarAsync']({
         Auth: getAuth(authorization, cuit),
         FeCompConsReq: {CbteTipo: invoiceTypes[invoice.invoiceType], CbteNro: invoice.number, PtoVta: invoice.issuer?.salePoint || cuit.salePoint},
-      });
+      }, REQUEST_OPTIONS);
       const response = result.FECompConsultarResult
       const found = response?.ResultGet
       const notFound = [].concat(response?.Errors?.Err || []).some((err) => Number(err.Code) === NOT_FOUND_CODE)
@@ -395,7 +399,7 @@ class AFIPService {
       };
       await this.connectClient()
 
-      let [ result ] = await this.soapClient['FECompUltimoAutorizadoAsync']({...req, Auth: {Sign: authorization.sign, Token: authorization.token, Cuit: cuit.cuit.replaceAll('-','')}});
+      let [ result ] = await this.soapClient['FECompUltimoAutorizadoAsync']({...req, Auth: {Sign: authorization.sign, Token: authorization.token, Cuit: cuit.cuit.replaceAll('-','')}}, REQUEST_OPTIONS);
       const response = result.FECompUltimoAutorizadoResult
       const afipErrors = getAFIPErrors(response)
       if(afipErrors) {

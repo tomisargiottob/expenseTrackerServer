@@ -1,6 +1,7 @@
 import Cuit from '../models/invoicer/Cuit';
 import errors from 'common-errors'
 import Invoice from "../models/invoicer/Invoice";
+import InvoiceBatch from '../models/invoicer/InvoiceBatch';
 import Balance from '../models/invoicer/Balance';
 import SalesAccount from '../models/invoicer/SalesAccount';
 import Customer from '../models/invoicer/Customer';
@@ -83,6 +84,8 @@ class CuitService {
         if(!cuit) {
             throw new errors.NotFoundError('Cuit no registrado para el usuario')
         }
+        // Primero: sin la carga, el proceso que la está emitiendo se detiene
+        await InvoiceBatch.deleteMany({cuit: id})
         await Invoice.deleteMany({cuit: id})
         await Balance.deleteMany({cuit: id})
         await SalesAccount.deleteMany({cuit: id})

@@ -65,7 +65,7 @@ test('issuing an invoice needs an active subscription, reading them does not', a
     const { findById } = organizationModel
     organizationModel.findById = async (id) => ({ _id: id, createdAt: new Date('2020-01-01') })
     try {
-        const issuing = routes.filter(({ method, path }) => method === 'POST' && /\/(invoices|batchInvoice|invoice)$/.test(path))
+        const issuing = routes.filter(({ method, path }) => method === 'POST' && /\/(invoices|invoiceBatches|invoice)$/.test(path))
         assert.equal(issuing.length, 3)
         for (const { method, path } of issuing) {
             assert.equal((await send(method, getPath(path, OWN), { authorization: token })).status, 402, path)

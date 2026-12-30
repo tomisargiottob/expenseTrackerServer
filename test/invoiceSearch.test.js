@@ -1,13 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import invoiceModel from '../src/models/invoicer/Invoice'
+import InvoiceController from '../src/controllers/invoicer/invoices'
+import AFIPService from '../src/services/AFIPService'
 import InvoiceService from '../src/services/invoiceService'
 
 const INVOICES = [
-    { cuit: 'c1', number: 1234, destinatary: 'Ana Pérez', destinataryDocument: '20111111112' },
-    { cuit: 'c1', number: 2, destinatary: 'Kiosco (Centro)', destinataryDocument: '30-22222222-3' },
-    { cuit: 'c1', number: 3, destinatary: 'Acme S.A.', destinataryDocument: '30123499995' },
-    { cuit: 'c2', number: 1234, destinatary: 'Ana Pérez', destinataryDocument: '20111111112' },
+    { cuit: 'c1', number: 1234, destinatary: 'Ana Pérez', destinataryDocument: '20111111112', status: 'PENDING' },
+    { cuit: 'c1', number: 2, destinatary: 'Kiosco (Centro)', status: 'PROCESSED', destinataryDocument: '30-22222222-3' },
+    { cuit: 'c1', number: 3, destinatary: 'Acme S.A.', status: 'PENDING', destinataryDocument: '30123499995' },
+    { cuit: 'c2', number: 1234, destinatary: 'Ana Pérez', destinataryDocument: '20111111112', status: 'PENDING' },
 ]
 
 // Colección en memoria, en lugar de Mongo. Como en Mongo, una condición vacía coincide con todo
@@ -32,8 +34,8 @@ invoiceModel.find = (where) => {
     return query
 }
 
-const search = async (filter) => {
-    const { invoices, count } = await InvoiceService.all('c1', undefined, undefined, filter)
+const search = async (filter, status) => {
+    const { invoices, count } = await InvoiceService.all('c1', undefined, undefined, filter, status)
     assert.equal(count, invoices.length)
     assert.ok(invoices.every(({ cuit }) => cuit === 'c1'))
     return invoices.map(({ number }) => number)
@@ -63,6 +65,37 @@ test('special characters are searched literally', async () => {
 test('an empty search returns every invoice of the CUIT', async () => {
     assert.deepEqual(await search(undefined), [1234, 2, 3])
     assert.deepEqual(await search('  '), [1234, 2, 3])
+})
+
+test('the status narrows the search', async () => {
+    assert.deepEqual(await search(undefined, 'PENDING'), [1234, 3])
+    assert.deepEqual(await search('acme', 'PENDING'), [3])
+    assert.deepEqual(await search('acme', 'PROCESSED'), [])
+    assert.deepEqual(await search(undefined, 'REJECTED'), [])
+    assert.deepEqual(await search(undefined, ''), [1234, 2, 3])
+})
+
+test('rejects a status that does not exist', async () => {
+    for (const status of ['pending', 'OTHER', { $ne: null }, ['PENDING']]) {
+        await assert.rejects(search(undefined, status), /estado de factura válido/, JSON.stringify(status))
+    }
+})
+
+test('verifying an invoice returns what AFIP answered', async () => {
+    const { verifyInvoice } = AFIPService.prototype
+    AFIPService.prototype.verifyInvoice = async () => 'PROCESSED'
+    invoiceModel.findOne = async (where) => {
+        assert.deepEqual(where, { _id: 'i1', cuit: 'c1' })
+        return { toJSON: () => ({ status: 'PROCESSED', cae: 123, caeExpirationDate: '20270101', destinatary: 'Ana' }) }
+    }
+    const res = { locals: { user: { organization: 'org' } }, status(code) { this.statusCode = code; return this }, json(body) { this.body = body } }
+    try {
+        await InvoiceController.verifyInvoice({ params: { id: 'c1', invoiceId: 'i1' } }, res)
+    } finally {
+        AFIPService.prototype.verifyInvoice = verifyInvoice
+    }
+    assert.equal(res.statusCode, 200)
+    assert.deepEqual(res.body, { status: 'PROCESSED', cae: 123, caeExpirationDate: '20270101', reason: undefined })
 })
 
 test('the page size is always limited', async () => {

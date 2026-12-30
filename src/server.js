@@ -1,11 +1,14 @@
 import express from 'express'
 import './dbConnect'
 const app = express()
+// Una planilla de 1000 facturas ocupa cerca de medio MB
+const BODY_LIMIT = '1mb'
 // rawBody: el cuerpo sin procesar, para verificar la firma de los webhooks
-app.use(express.json({ verify: (req, res, body) => { req.rawBody = body } }))
+app.use(express.json({ limit: BODY_LIMIT, verify: (req, res, body) => { req.rawBody = body } }))
 import userRouter from './routes/usersRoute'
 import organizationsRouter from './routes/organizationRoute'
 import tiendanubeWebhooksRouter from './routes/tiendanubeWebhooksRoute'
+import invoiceBatchWorker from './services/invoiceBatchWorker'
 import cors from 'cors';
 
 app.use(cors())
@@ -22,4 +25,22 @@ app.get('/',(req,res) => {
 })
 
 const port = process.env.PORT || 5000
-app.listen(port, () => console.log(`Node JS Server started at port ${port}!`))
+app.listen(port, () => {
+  console.log(`Node JS Server started at port ${port}!`)
+  invoiceBatchWorker.start()
+})
+
+// En cada deploy PM2 cierra este proceso. La factura en curso se termina, y las demás las retoma el proceso nuevo
+let closing = false
+const close = async () => {
+  if (closing) return
+  closing = true
+  try {
+    await invoiceBatchWorker.close()
+  } catch (err) {
+    console.error(err.message)
+  }
+  process.exit(0)
+}
+process.on('SIGINT', close)
+process.on('SIGTERM', close)

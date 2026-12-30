@@ -8,6 +8,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const WSAA_WSDL = resolve(__dirname, 'wsaa.wsdl')
 const MINUTE = 60 * 1000
 const TICKET_DURATION = 12 * 60 * MINUTE
+const REQUEST_TIMEOUT = MINUTE
 
 const signRequest = (content, { certificate, privateKey }) => {
     const p7 = forge.pkcs7.createSignedData()
@@ -52,6 +53,9 @@ export const requestAccessTicket = async ({ certificate, privateKey }) => {
         ? process.env.AFIP_LOGIN_ENDPOINT_TESTING
         : process.env.AFIP_LOGIN_ENDPOINT
     const client = await createClientAsync(WSAA_WSDL, { disableCache: true, endpoint })
-    const [response] = await client.loginCmsAsync({ in0: signRequest(buildTicketRequest(), { certificate, privateKey }) })
+    const [response] = await client.loginCmsAsync(
+        { in0: signRequest(buildTicketRequest(), { certificate, privateKey }) },
+        { timeout: REQUEST_TIMEOUT },
+    )
     return parseTicketResponse(response.loginCmsReturn)
 }

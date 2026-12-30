@@ -56,6 +56,8 @@ process.env.AFIP_SERVICE_TESTING = `http://127.0.0.1:${server.address().port}/`
 cuitModel.findOne = async () => ({ _id: 'cuit', cuit: '20-11111111-2', salePoint: '00002', vat: 21 })
 invoiceModel.create = async (data) => { created.push(data); return { ...data, _id: 'invoice' } }
 invoiceModel.updateOne = async (_, data) => { updates.push(data) }
+// La factura original no está en Facturama. Los controles con ella están en creditNotes.test.js
+invoiceModel.find = async () => []
 BalanceService.create = async () => {}
 
 // Deja todo en cero y arma un servicio que recibe la respuesta indicada.

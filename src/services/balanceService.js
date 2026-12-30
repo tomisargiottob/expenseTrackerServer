@@ -20,6 +20,14 @@ class BalanceService {
         ])
         return result?.total ?? 0
     }
+    // Lo mismo para varios CUIT, en una sola consulta: { [cuitId]: total }
+    static async getLastYearTotals(cuitIds) {
+        const totals = await balanceModel.aggregate([
+            {$match: {cuit: {$in: cuitIds.map(String)}, date: {$gte: getPeriodStart()}}},
+            {$group: {_id: '$cuit', total: {$sum: '$amount'}}},
+        ])
+        return Object.fromEntries(totals.map(({_id, total}) => [_id, total]))
+    }
     static async create(balance) {
         const createdBalance = await balanceModel.create(balance)
         return createdBalance

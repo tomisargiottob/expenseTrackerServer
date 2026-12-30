@@ -252,6 +252,7 @@ test('issuing an invoice or a credit note checks the alerts with its amount', as
     MonotributoAlertService.check = async ({ _id }, added) => { checked.push([_id, added]) }
     BalanceService.create = async () => {}
     cuitModel.findOne = async () => ({ _id: 'c1', cuit: '20-11111111-2', salePoint: '00002', vat: 21 })
+    invoiceModel.find = async () => []
     invoiceModel.create = async (data) => ({ ...data, _id: 'invoice' })
     invoiceModel.updateOne = async () => ({ modifiedCount: 1 })
     try {

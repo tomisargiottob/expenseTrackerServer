@@ -19,6 +19,7 @@ nodemailer.createTransport = () => ({
 const { default: AFIPService } = await import('../src/services/AFIPService')
 const { default: cuitModel } = await import('../src/models/invoicer/Cuit')
 const { default: invoiceModel } = await import('../src/models/invoicer/Invoice')
+const { default: invoiceBatchModel } = await import('../src/models/invoicer/InvoiceBatch')
 const { default: InvoiceController } = await import('../src/controllers/invoicer/invoices')
 const { default: InvoiceDeliveryService } = await import('../src/services/invoiceDeliveryService')
 
@@ -45,6 +46,7 @@ const cuit = {
 cuitModel.findOne = ({ organization, _id }) => ({
     select: async () => (organization === 'org' && _id === 'cuit' ? { ...cuit, toJSON: () => cuit } : null),
 })
+invoiceBatchModel.exists = async () => null
 invoiceModel.findOne = async ({ _id, cuit: cuitId }) =>
     (_id === invoice._id && cuitId === invoice.cuit ? { toJSON: () => ({ ...invoice }) } : null)
 // Lo mismo que hace Mongo con el filtro de sendByEmail: solo encuentra la factura si no se envió recién

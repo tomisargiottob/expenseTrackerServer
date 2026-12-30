@@ -5,6 +5,7 @@ const { default: AFIPService } = await import('../src/services/AFIPService')
 const { default: cuitModel } = await import('../src/models/invoicer/Cuit')
 const { default: customerModel } = await import('../src/models/invoicer/Customer')
 const { default: productModel } = await import('../src/models/invoicer/Product')
+const { default: invoiceBatchModel } = await import('../src/models/invoicer/InvoiceBatch')
 const { default: InvoiceController } = await import('../src/controllers/invoicer/invoices')
 const { default: InvoiceDeliveryService } = await import('../src/services/invoiceDeliveryService')
 const { CustomerController, ProductController } = await import('../src/controllers/invoicer/catalog')
@@ -150,6 +151,7 @@ test('accepts a CUIT with dashes, a customer without email and the VAT names', a
 })
 
 // Emisión de facturas
+invoiceBatchModel.exists = async () => null
 const invoiceData = {
     destinatary: 'Ana', destinataryDocumentType: '96', destinataryDocument: '12.345.678', destinataryVatCondition: 5,
     items: [

@@ -8,7 +8,9 @@ import CuitController from '../controllers/invoicer/cuit';
 import getUser from '../middlewares/authMiddleware';
 import requireSubscription from '../middlewares/subscriptionMiddleware';
 import InvoiceController from '../controllers/invoicer/invoices';
+import InvoiceBatchController from '../controllers/invoicer/invoiceBatches';
 import BalanceController from '../controllers/invoicer/balance';
+import OverviewController from '../controllers/invoicer/overview';
 import PaymentController from '../controllers/payments';
 import SalesController from '../controllers/invoicer/sales';
 import { CustomerController, ProductController } from '../controllers/invoicer/catalog';
@@ -47,6 +49,9 @@ router.get('/organizations/:organizationId/accountTypes', getUser, AccountTypesC
 router.post('/organizations/:organizationId/cuits',getUser, CuitController.addCuit)
 router.get('/organizations/:organizationId/cuits',getUser, CuitController.getAllCuits)
 
+// El estado de todos los CUIT de la cuenta
+router.get('/organizations/:organizationId/overview',getUser, OverviewController.getOverview)
+
 router.post('/organizations/:organizationId/suscription', getUser, paymentController.createPayment.bind(paymentController))
 router.delete('/organizations/:organizationId/suscription', getUser, paymentController.pauseSuscription.bind(paymentController))
 
@@ -69,6 +74,12 @@ router.get('/organizations/:organizationId/cuits/:id/invoices',getUser, InvoiceC
 router.post('/organizations/:organizationId/cuits/:id/invoices/:invoiceId/verification',getUser, InvoiceController.verifyInvoice)
 router.get('/organizations/:organizationId/cuits/:id/invoices/:invoiceId/pdf',getUser, InvoiceController.getInvoicePdf)
 router.post('/organizations/:organizationId/cuits/:id/invoices/:invoiceId/email',getUser, InvoiceController.sendInvoiceEmail)
+
+// Muchas facturas juntas: se emiten en segundo plano y se consulta el avance
+router.post('/organizations/:organizationId/cuits/:id/invoiceBatches',getUser, requireSubscription, InvoiceBatchController.create)
+router.get('/organizations/:organizationId/cuits/:id/invoiceBatches/current',getUser, InvoiceBatchController.getCurrent)
+router.post('/organizations/:organizationId/cuits/:id/invoiceBatches/:batchId/stop',getUser, InvoiceBatchController.stop)
+router.post('/organizations/:organizationId/cuits/:id/invoiceBatches/:batchId/dismissal',getUser, InvoiceBatchController.dismiss)
 
 // Clientes y productos de cada CUIT
 router.get('/organizations/:organizationId/cuits/:id/customers',getUser, CustomerController.getAll)
@@ -94,7 +105,6 @@ router.get('/organizations/:organizationId/cuits/:id/balances',getUser, BalanceC
 router.post('/organizations/:organizationId/cuits/:id/balances',getUser, BalanceController.batchBalanceCreate)
 
 
-router.post('/organizations/:organizationId/cuits/:id/batchInvoice',getUser, requireSubscription, InvoiceController.createBatchInvoice)
 router.get('/organizations/:organizationId/cuits/:id/invoiceNumber',getUser, AFIPController.getNextInvoiceNumber)
 
 

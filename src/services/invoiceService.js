@@ -7,12 +7,17 @@ const MAX_LIMIT = 100
 // El texto se busca tal cual: "(" o "." no son parte de una expresión regular
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-const getSearch = (cuitId, filter) => {
+const STATUSES = ['PENDING', 'PROCESSED', 'REJECTED']
+
+const getSearch = (cuitId, filter, status) => {
+    // Un objeto como {$ne: ...} llegaría a la consulta
+    if(status && !STATUSES.includes(status)) throw new errors.ValidationError('Elegí un estado de factura válido')
+    const base = {cuit: cuitId, ...(status && {status})}
     const text = String(filter ?? '').trim()
-    if(!text) return {cuit: cuitId}
+    if(!text) return base
     const regexFilter = new RegExp(escapeRegExp(text), 'i')
     return {
-        cuit: cuitId,
+        ...base,
         $or: [
             // Una condición vacía coincidiría con todas las facturas
             ...(/^\d+$/.test(text) ? [{number: Number(text)}] : []),
@@ -23,8 +28,8 @@ const getSearch = (cuitId, filter) => {
 }
 
 class InvoiceService {
-    static async all(id, skip, limit, filter) {
-        const where = getSearch(id, filter)
+    static async all(id, skip, limit, filter, status) {
+        const where = getSearch(id, filter, status)
         // Para Mongo, un límite de 0 es "sin límite"
         const pageSize = Math.min(Math.max(parseInt(limit) || DEFAULT_LIMIT, 1), MAX_LIMIT)
         const offset = Math.max(parseInt(skip) || 0, 0)
