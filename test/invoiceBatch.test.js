@@ -148,6 +148,16 @@ test('issues in date order, with consecutive numbers', async () => {
     assert.deepEqual([summary.active, summary.status, summary.issued, summary.failed], [false, 'FINISHED', 3, 0])
 })
 
+test('tells when a batch is over, with its result already saved', async () => {
+    setup()
+    await create([], { invoices: [row('Ana', { row: 2 })] })
+    const worker = createWorker()
+    const seen = []
+    worker.onRunEnd = () => seen.push([worker.running.size, batches[0].status])
+    await run(worker)
+    assert.deepEqual(seen, [[0, 'FINISHED']])
+})
+
 test('a rejected invoice does not take a number, and its reason is kept', async () => {
     setup()
     answers = { Beto: 'rejected', Caro: 'invalid' }
@@ -391,6 +401,25 @@ const send = (method, path, body) => new Promise((resolve, reject) => {
     })
     req.on('error', reject)
     req.end(body && JSON.stringify(body))
+})
+
+test('each invoice keeps where it came from, and the browser cannot choose it', async () => {
+    setup()
+    await create([], { invoices: [row('Ana', { origin: 'RECURRING' })] })
+    await run()
+    assert.equal(issued[0].origin, 'SPREADSHEET')
+    const { getSaleInvoiceData } = SalesService
+    SalesService.getSaleInvoiceData = async (cuitId, organization, sale) => ({ ...row('Beto', { date: undefined }), saleOrder: sale })
+    try {
+        await create([], { source: 'SALES', sales: [{ channel: 'tiendanube', accountId: 1, orderId: 5 }] })
+        await run()
+    } finally {
+        SalesService.getSaleInvoiceData = getSaleInvoiceData
+    }
+    // El canal lo pone createAFIPInvoice, según la venta
+    assert.equal(issued[1].origin, undefined)
+    await send('POST', '/cuit/invoices', { invoiceData: { ...row('Caro'), number: 3, origin: 'RECURRING' } })
+    assert.equal(issued[2].origin, 'MANUAL')
 })
 
 test('a CUIT has one batch at a time', async () => {

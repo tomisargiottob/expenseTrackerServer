@@ -35,6 +35,13 @@ class InvoiceBatchStore {
         return Boolean(await invoiceBatchModel.exists({ activeCuit: String(cuitId) }))
     }
 
+    // Cómo quedó cada factura, { [cargaId]: carga }. Sin los datos de las facturas
+    static async findItems(ids) {
+        if (!ids.length) return new Map()
+        const batches = await invoiceBatchModel.find({ _id: { $in: ids } }).select(SUMMARY_FIELDS).lean()
+        return new Map(batches.map((batch) => [String(batch._id), batch]))
+    }
+
     static async requestStop(cuitId, _id) {
         await invoiceBatchModel.updateOne({ _id, activeCuit: String(cuitId) }, { stopRequested: true })
     }

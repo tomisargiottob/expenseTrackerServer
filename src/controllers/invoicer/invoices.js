@@ -6,6 +6,7 @@ import CuitService from "../../services/cuitService";
 import CatalogService from "../../services/catalogService";
 import InvoiceBatchStore from "../../services/invoiceBatchStore";
 import InvoiceDeliveryService, { parseRecipient } from "../../services/invoiceDeliveryService";
+import { MANUAL } from "../../constants/invoiceOrigins";
 import { withCuitLock } from "../../utils/keyedLock";
 import { getMessage } from "./sales";
 
@@ -30,12 +31,14 @@ class InvoiceController{
             const {id} = req.params
             const {organization} = res.locals.user
             const mailTo = parseRecipient(invoiceData.mailTo)
+            // Los pone solo el servidor, ya validados
+            const serverData = {origin: MANUAL, footerNote: undefined, mailMessage: undefined}
             const [invoice] = await withCuitLock(id, async () => {
                 // Con una carga en curso, el número que vio el usuario al abrir el formulario ya se usó
                 const number = await InvoiceBatchStore.isActive(id)
                     ? await afipService.getNextInvoiceNumber(id, organization, invoiceData.invoiceType)
                     : invoiceData.number
-                return afipService.createAFIPInvoice(id, organization, {...invoiceData, number, mailTo})
+                return afipService.createAFIPInvoice(id, organization, {...invoiceData, number, mailTo, ...serverData})
             })
             if(saveToCatalog === true) {
                 // La factura ya se emitió: si falla no se responde con error, para que no la emitan otra vez
@@ -93,12 +96,12 @@ class InvoiceController{
     static async getInvoices(req, res) {
         try {
             const {id} = req.params
-            const {skip, limit, filter, status} = req.query
+            const {skip, limit, filter, status, origin} = req.query
             const cuit = await CuitService.one(res.locals.user.organization, id)
             if(!cuit){
                throw new errors.NotFoundError('Cuit no registrado en la organizacion')
             }
-            const {invoices, count} = await InvoiceService.all(cuit._id, skip, limit, filter, status)
+            const {invoices, count} = await InvoiceService.all(cuit._id, skip, limit, filter, status, origin)
             res.status(200).json({invoices: await CreditNoteService.withCredits(cuit, invoices), count})
         } catch (err) {
             console.log(err)

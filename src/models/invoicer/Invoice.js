@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+import { invoiceOrigins } from '../../constants/invoiceOrigins'
 
 // Los datos del CUIT al emitir el comprobante. Ver utils/issuer.js
 const issuerSchema = new mongoose.Schema({
@@ -107,8 +108,20 @@ const invoiceSchema = new mongoose.Schema({
     mailSentAt: {
         type: Date,
     },
+    // Lo que agregó el usuario a esta factura. Se conserva al descargarla o reenviarla
+    footerNote: {
+        type: String,
+    },
+    mailMessage: {
+        type: String,
+    },
     version: {
         type: String
+    },
+    // Cómo se hizo. Falta en las anteriores a este dato que no salieron de una venta
+    origin: {
+        type: String,
+        enum: invoiceOrigins,
     },
     // Venta de la que salió la factura. En Mercado Libre, orderId es el carrito si la compra tiene uno
     saleOrder: {

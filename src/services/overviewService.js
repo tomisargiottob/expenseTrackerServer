@@ -7,6 +7,7 @@ import { getVatTypes, roundDecimals } from '../utils/invoiceTotals'
 import { withIssuer } from '../utils/issuer'
 import BalanceService from './balanceService'
 import CuitService from './cuitService'
+import RecurringInvoiceStore from './recurringInvoiceStore'
 
 // Los comprobantes C no discriminan IVA
 const VAT_INVOICE_TYPES = ['A', 'B', 'NOTA_CREDITO_A', 'NOTA_CREDITO_B']
@@ -68,11 +69,12 @@ class OverviewService {
         const month = getMonthRange(now)
         const isRegistered = ({ registerType }) => registerType === 'RESPONSABLE_INSCRIPTO'
 
-        const [billed, monthVats, countInvoices, expirations] = await Promise.all([
+        const [billed, monthVats, countInvoices, expirations, invoicesToApprove] = await Promise.all([
             BalanceService.getLastYearTotals(cuitIds),
             getMonthVats(cuits.filter(isRegistered), month),
             countInvoicesToReview(cuitIds, month),
             getCertificateExpirations(cuits.filter(({ delegated }) => !delegated)),
+            RecurringInvoiceStore.countRunsToApprove(cuitIds),
         ])
 
         return cuits.map((cuit) => {
@@ -83,6 +85,7 @@ class OverviewService {
                 monthVat: isRegistered(cuit) ? monthVats[id] ?? 0 : null,
                 pendingInvoices: countInvoices(id, 'PENDING'),
                 rejectedInvoices: countInvoices(id, 'REJECTED'),
+                invoicesToApprove: invoicesToApprove[id] ?? 0,
                 certificateExpiresAt: expirations[id] ?? null,
                 // Quien pidió pasarse a la delegación sigue facturando con su certificado: no le falta nada
                 delegationPending: Boolean(cuit.delegated && !cuit.delegationApprovedAt),

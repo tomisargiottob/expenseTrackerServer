@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto'
 import errors from 'common-errors'
 import mongoose from 'mongoose'
-import { BATCH_STATUS, ITEM_STATUS } from '../constants/invoiceBatches'
+import { BATCH_SOURCE, BATCH_STATUS, ITEM_STATUS } from '../constants/invoiceBatches'
 import invoiceModel from '../models/invoicer/Invoice'
 import { sleep } from '../utils/concurrency'
 import { withCuitLock } from '../utils/keyedLock'
@@ -44,6 +44,8 @@ export class InvoiceBatchWorker {
         this.issuing = new Set()
         this.started = false
         this.closing = false
+        // Avisa que se dejó de procesar una carga
+        this.onRunEnd = () => {}
     }
 
     start() {
@@ -73,7 +75,10 @@ export class InvoiceBatchWorker {
                 this.run(batch)
                     // Si falló Mongo, se retoma en el próximo control
                     .catch((err) => console.error(`Se interrumpió la carga ${key}: ${err.message}`))
-                    .finally(() => { this.running.delete(key) })
+                    .finally(() => {
+                        this.running.delete(key)
+                        this.onRunEnd()
+                    })
             }
         } catch (err) {
             console.error(`No se pudieron buscar las cargas de facturas: ${err.message}`)
@@ -171,11 +176,12 @@ export class InvoiceBatchWorker {
         }
     }
 
-    async issueWithNextNumber({ cuit, organization }, invoiceData, invoiceId) {
+    async issueWithNextNumber({ cuit, organization, source }, invoiceData, invoiceId) {
         if (this.closing) throw new InterruptedError()
         const number = await this.getNextNumber(cuit, organization, invoiceData.invoiceType)
         await this.afipService.createAFIPInvoice(cuit, organization, {
-            ...invoiceData, _id: invoiceId, number, status: 'PENDING', version: 'v2',
+            // De una venta, el origen es su canal: lo indica createAFIPInvoice
+            ...invoiceData, _id: invoiceId, number, status: 'PENDING', version: 'v2', origin: source === BATCH_SOURCE.SALES ? undefined : source,
         })
     }
 

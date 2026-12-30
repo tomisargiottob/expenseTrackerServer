@@ -6,6 +6,8 @@ import Balance from '../models/invoicer/Balance';
 import SalesAccount from '../models/invoicer/SalesAccount';
 import Customer from '../models/invoicer/Customer';
 import Product from '../models/invoicer/Product';
+import RecurringInvoice from '../models/invoicer/RecurringInvoice';
+import RecurringInvoiceRun from '../models/invoicer/RecurringInvoiceRun';
 import { getIssuer } from '../utils/issuer';
 import MonotributoAlertService from './monotributoAlertService';
 class CuitService {
@@ -84,7 +86,10 @@ class CuitService {
         if(!cuit) {
             throw new errors.NotFoundError('Cuit no registrado para el usuario')
         }
-        // Primero: sin la carga, el proceso que la está emitiendo se detiene
+        // Antes que las cargas, para que no se cree otra
+        await RecurringInvoice.deleteMany({cuit: id})
+        await RecurringInvoiceRun.deleteMany({cuit: id})
+        // Sin la carga, el proceso que la está emitiendo se detiene
         await InvoiceBatch.deleteMany({cuit: id})
         await Invoice.deleteMany({cuit: id})
         await Balance.deleteMany({cuit: id})

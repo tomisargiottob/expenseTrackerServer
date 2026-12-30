@@ -14,6 +14,7 @@ const textFields = {
     footerNote: { label: 'La nota al pie', maxLength: 300 },
 }
 const MAX_NOTE_LINES = 4
+const MAIL_MESSAGE = { label: 'El mensaje del correo', maxLength: 1000 }
 
 // El generador del PDF toma cualquier otro texto como la ruta de un archivo del servidor
 const LOGO = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/
@@ -36,14 +37,24 @@ const parseLogo = (value) => {
     return value
 }
 
+const parseNote = (value, label) => {
+    const note = parseText(value, { ...textFields.footerNote, label })
+    if (note.split('\n').length > MAX_NOTE_LINES) throw new errors.ValidationError(`${label} puede tener hasta ${MAX_NOTE_LINES} renglones`)
+    return note
+}
+
+// Los que agrega el usuario a una factura. La nota se imprime debajo de la del CUIT
+export const parseInvoiceMessages = ({ footerNote, mailMessage }) => ({
+    footerNote: parseNote(footerNote, 'El mensaje al pie de la factura'),
+    mailMessage: parseText(mailMessage, MAIL_MESSAGE),
+})
+
 // Solo los campos conocidos: el resto de lo que llegue se descarta
 export const parseInvoiceDesign = (data) => {
     const design = { logo: parseLogo(data?.logo) }
     for (const [name, rules] of Object.entries(textFields)) design[name] = parseText(data?.[name], rules)
     if (design.email && !isValidEmail(design.email)) throw new errors.ValidationError('El correo electrónico no es válido')
-    if (design.footerNote.split('\n').length > MAX_NOTE_LINES) {
-        throw new errors.ValidationError(`La nota al pie puede tener hasta ${MAX_NOTE_LINES} renglones`)
-    }
+    parseNote(design.footerNote, textFields.footerNote.label)
     return design
 }
 

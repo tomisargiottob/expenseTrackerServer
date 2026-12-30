@@ -6,8 +6,8 @@ import AFIPService from '../src/services/AFIPService'
 import InvoiceService from '../src/services/invoiceService'
 
 const INVOICES = [
-    { cuit: 'c1', number: 1234, destinatary: 'Ana Pérez', destinataryDocument: '20111111112', status: 'PENDING' },
-    { cuit: 'c1', number: 2, destinatary: 'Kiosco (Centro)', status: 'PROCESSED', destinataryDocument: '30-22222222-3' },
+    { cuit: 'c1', number: 1234, destinatary: 'Ana Pérez', destinataryDocument: '20111111112', status: 'PENDING', origin: 'MANUAL' },
+    { cuit: 'c1', number: 2, origin: 'mercadopago', destinatary: 'Kiosco (Centro)', status: 'PROCESSED', destinataryDocument: '30-22222222-3' },
     { cuit: 'c1', number: 3, destinatary: 'Acme S.A.', status: 'PENDING', destinataryDocument: '30123499995' },
     { cuit: 'c2', number: 1234, destinatary: 'Ana Pérez', destinataryDocument: '20111111112', status: 'PENDING' },
 ]
@@ -34,8 +34,8 @@ invoiceModel.find = (where) => {
     return query
 }
 
-const search = async (filter, status) => {
-    const { invoices, count } = await InvoiceService.all('c1', undefined, undefined, filter, status)
+const search = async (filter, status, origin) => {
+    const { invoices, count } = await InvoiceService.all('c1', undefined, undefined, filter, status, origin)
     assert.equal(count, invoices.length)
     assert.ok(invoices.every(({ cuit }) => cuit === 'c1'))
     return invoices.map(({ number }) => number)
@@ -73,6 +73,17 @@ test('the status narrows the search', async () => {
     assert.deepEqual(await search('acme', 'PROCESSED'), [])
     assert.deepEqual(await search(undefined, 'REJECTED'), [])
     assert.deepEqual(await search(undefined, ''), [1234, 2, 3])
+})
+
+test('the origin narrows the search', async () => {
+    assert.deepEqual(await search(undefined, undefined, 'MANUAL'), [1234])
+    assert.deepEqual(await search(undefined, 'PROCESSED', 'mercadopago'), [2])
+    assert.deepEqual(await search('pérez', undefined, 'mercadopago'), [])
+    // La 3 es anterior a este dato: aparece solo sin filtrar
+    assert.deepEqual(await search(undefined, undefined, 'SPREADSHEET'), [])
+    for (const origin of ['manual', 'SALES', { $ne: null }, ['MANUAL']]) {
+        await assert.rejects(search(undefined, undefined, origin), /origen de factura válido/, JSON.stringify(origin))
+    }
 })
 
 test('rejects a status that does not exist', async () => {

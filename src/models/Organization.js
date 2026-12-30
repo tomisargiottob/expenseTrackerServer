@@ -20,6 +20,11 @@ const organizationSchema = new mongoose.Schema({
     type: String,
     required: false,
   },
+  // El último día en que se avisó por correo que hay facturas para aprobar. Ver services/recurringInvoiceScheduler.js
+  approvalNoticeSentOn: {
+    type: Date,
+    required: false,
+  },
   maxCuits: {
     type: Number,
     required: true,

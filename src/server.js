@@ -9,6 +9,7 @@ import userRouter from './routes/usersRoute'
 import organizationsRouter from './routes/organizationRoute'
 import tiendanubeWebhooksRouter from './routes/tiendanubeWebhooksRoute'
 import invoiceBatchWorker from './services/invoiceBatchWorker'
+import recurringInvoiceScheduler from './services/recurringInvoiceScheduler'
 import cors from 'cors';
 
 app.use(cors())
@@ -28,6 +29,7 @@ const port = process.env.PORT || 5000
 app.listen(port, () => {
   console.log(`Node JS Server started at port ${port}!`)
   invoiceBatchWorker.start()
+  recurringInvoiceScheduler.start()
 })
 
 // En cada deploy PM2 cierra este proceso. La factura en curso se termina, y las demás las retoma el proceso nuevo
@@ -36,6 +38,8 @@ const close = async () => {
   if (closing) return
   closing = true
   try {
+    // Antes que las cargas: mientras tanto podría crear otra
+    await recurringInvoiceScheduler.close()
     await invoiceBatchWorker.close()
   } catch (err) {
     console.error(err.message)

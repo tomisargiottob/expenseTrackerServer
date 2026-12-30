@@ -7,6 +7,10 @@ export function toArgentineDay(dateToConvert) {
   return new Date(date.toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' }));
 }
 
+export function getArgentineHour(date) {
+  return Number(new Date(date).toLocaleString('en-US', { hour: '2-digit', hourCycle: 'h23', timeZone: 'America/Argentina/Buenos_Aires' }));
+}
+
 export function convertDateToAAAAMMDD(dateToConvert) {
     const date = new Date(dateToConvert);
     const anio = date.getUTCFullYear();

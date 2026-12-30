@@ -1,6 +1,10 @@
+import { RECURRING, SPREADSHEET } from './invoiceOrigins'
+
 export const BATCH_SOURCE = {
-    SPREADSHEET: 'SPREADSHEET',
+    SPREADSHEET,
     SALES: 'SALES',
+    // Las crea el servidor. Ver services/recurringInvoiceIssuer.js
+    RECURRING,
 }
 
 export const BATCH_STATUS = {

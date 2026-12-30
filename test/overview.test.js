@@ -6,6 +6,7 @@ import OverviewService from '../src/services/overviewService'
 import balanceModel from '../src/models/invoicer/Balance'
 import cuitModel from '../src/models/invoicer/Cuit'
 import invoiceModel from '../src/models/invoicer/Invoice'
+import recurringInvoiceRunModel from '../src/models/invoicer/RecurringInvoiceRun'
 
 const OWNER = 'org-owner'
 const MONO = '64b000000000000000000001'
@@ -66,6 +67,13 @@ invoiceModel.aggregate = async ([{ $match }]) => {
             counts[`${cuit}-${status}`].count += 1
         })
     return Object.values(counts)
+}
+
+// Las recurrentes para aprobar
+let runs = []
+recurringInvoiceRunModel.aggregate = async ([{ $match }]) => {
+    assert.equal($match.status, 'TO_APPROVE')
+    return runs.filter(({ _id }) => $match.cuit.$in.includes(_id))
 }
 
 const createInvoice = (overrides) => ({
@@ -185,6 +193,14 @@ test('counts every pending invoice and the ones rejected this month', async () =
     const { mono, registered } = await getOverview()
     assert.deepEqual([mono.pendingInvoices, mono.rejectedInvoices], [2, 0])
     assert.deepEqual([registered.pendingInvoices, registered.rejectedInvoices], [0, 1])
+})
+
+test('counts the recurring invoices to approve', async () => {
+    setup()
+    runs = [{ _id: MONO, count: 3 }, { _id: '64b000000000000000000009', count: 1 }]
+    const { mono, registered } = await getOverview()
+    runs = []
+    assert.deepEqual([mono.invoicesToApprove, registered.invoicesToApprove], [3, 0])
 })
 
 test('returns when the certificate expires, also if another one cannot be read', async () => {

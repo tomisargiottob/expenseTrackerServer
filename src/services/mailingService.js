@@ -35,6 +35,7 @@ class MailService{
             subject: `${label} de ${cuit.fullname}`,
             text: [
                 isIdentified ? `Hola, ${invoice.destinatary}:` : 'Hola:',
+                ...(invoice.mailMessage ? [invoice.mailMessage] : []),
                 `Te enviamos adjunto el comprobante que emitió ${cuit.fullname} (CUIT ${cuit.cuit}).`,
                 [
                     `${label} N° ${formatInvoiceNumber(invoice.number, cuit)}`,
@@ -67,6 +68,26 @@ class MailService{
                 ].join('\n'),
                 advice,
                 'El cálculo incluye solo lo que emitiste con Facturama y lo que importaste. Podés cambiar o desactivar estas alertas desde el inicio de Facturama, en “Configurar alertas”.',
+            ].join('\n\n'),
+        })
+    }
+
+    // cuits: [{ fullname, cuit, invoices: [{ destinatary, scheduledFor, total }] }]
+    async sendInvoicesToApprove({ to, cuits }) {
+        const count = cuits.reduce((total, { invoices }) => total + invoices.length, 0)
+        await this.transporter.sendMail({
+            from: { name: 'Facturama', address: this.from },
+            to,
+            subject: count === 1 ? 'Tenés 1 factura para aprobar' : `Tenés ${count} facturas para aprobar`,
+            text: [
+                'Hola:',
+                count === 1 ? 'Esta factura recurrente espera tu aprobación:' : 'Estas facturas recurrentes esperan tu aprobación:',
+                ...cuits.map(({ fullname, cuit, invoices }) => [
+                    `${fullname} (CUIT ${cuit})`,
+                    ...invoices.map(({ destinatary, scheduledFor, total }) =>
+                        `- ${destinatary}, del ${convertDateToDDMMAAAASeparated(scheduledFor)}: ${formatAmount(total)}`),
+                ].join('\n')),
+                'No se emiten hasta que las apruebes. Entrá a https://app.facturama.com.ar/overview y abrí las que están para aprobar.',
             ].join('\n\n'),
         })
     }

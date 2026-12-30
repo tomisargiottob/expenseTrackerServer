@@ -9,6 +9,7 @@ import getUser from '../middlewares/authMiddleware';
 import requireSubscription from '../middlewares/subscriptionMiddleware';
 import InvoiceController from '../controllers/invoicer/invoices';
 import InvoiceBatchController from '../controllers/invoicer/invoiceBatches';
+import RecurringInvoiceController from '../controllers/invoicer/recurringInvoices';
 import BalanceController from '../controllers/invoicer/balance';
 import OverviewController from '../controllers/invoicer/overview';
 import PaymentController from '../controllers/payments';
@@ -80,6 +81,16 @@ router.post('/organizations/:organizationId/cuits/:id/invoiceBatches',getUser, r
 router.get('/organizations/:organizationId/cuits/:id/invoiceBatches/current',getUser, InvoiceBatchController.getCurrent)
 router.post('/organizations/:organizationId/cuits/:id/invoiceBatches/:batchId/stop',getUser, InvoiceBatchController.stop)
 router.post('/organizations/:organizationId/cuits/:id/invoiceBatches/:batchId/dismissal',getUser, InvoiceBatchController.dismiss)
+
+// Facturas que se repiten. Los "runs" son las de cada fecha, que se emiten solas o esperan la aprobación del usuario
+router.get('/organizations/:organizationId/cuits/:id/recurringInvoices',getUser, RecurringInvoiceController.getAll)
+router.post('/organizations/:organizationId/cuits/:id/recurringInvoices',getUser, RecurringInvoiceController.create)
+router.put('/organizations/:organizationId/cuits/:id/recurringInvoices/:recurringId',getUser, RecurringInvoiceController.update)
+router.patch('/organizations/:organizationId/cuits/:id/recurringInvoices/:recurringId',getUser, RecurringInvoiceController.setActive)
+router.delete('/organizations/:organizationId/cuits/:id/recurringInvoices/:recurringId',getUser, RecurringInvoiceController.remove)
+router.post('/organizations/:organizationId/cuits/:id/recurringInvoiceRuns/approval',getUser, requireSubscription, RecurringInvoiceController.approve)
+router.put('/organizations/:organizationId/cuits/:id/recurringInvoiceRuns/:runId',getUser, RecurringInvoiceController.updateRun)
+router.post('/organizations/:organizationId/cuits/:id/recurringInvoiceRuns/:runId/dismissal',getUser, RecurringInvoiceController.discardRun)
 
 // Clientes y productos de cada CUIT
 router.get('/organizations/:organizationId/cuits/:id/customers',getUser, CustomerController.getAll)

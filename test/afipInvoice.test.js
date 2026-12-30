@@ -126,6 +126,25 @@ test('an unidentified final consumer is only accepted below the amount that ARCA
     assert.equal(created.length, 1)
 })
 
+test('the origin is the channel of the sale, or the one indicated by who issues it', async () => {
+    const { findOne } = salesAccountModel
+    salesAccountModel.findOne = async () => ({})
+    const saleOrder = { channel: 'mercadolibre', accountId: '1', orderId: '5', number: 5 }
+    try {
+        for (const [overrides, expected] of [
+            [{}, 'MANUAL'],
+            [{ origin: 'SPREADSHEET' }, 'SPREADSHEET'],
+            [{ origin: 'MANUAL', saleOrder }, 'mercadolibre'],
+            [{ origin: 'MANUAL', saleOrder, invoiceType: 'NOTA_CREDITO_C', asociatedInvoice: 12 }, 'MANUAL'],
+        ]) {
+            await createService().createAFIPInvoice('cuit', 'org', invoiceData(overrides))
+            assert.equal(created[0].origin, expected, JSON.stringify(overrides))
+        }
+    } finally {
+        salesAccountModel.findOne = findOne
+    }
+})
+
 test('a credit note references the invoice it credits, not another credit note', async () => {
     for (const [letter, noteType, type] of [['A', 3, 1], ['B', 8, 6], ['C', 13, 11]]) {
         await createService().createAFIPInvoice('cuit', 'org', invoiceData({

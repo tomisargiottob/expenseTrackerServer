@@ -125,6 +125,26 @@ test('sends the PDF from Facturama and saves who received it', async () => {
     assert.equal(mail.attachments[0].content.subarray(0, 5).toString(), '%PDF-')
 })
 
+test('the message of the invoice goes in the body, also when it is sent again', async () => {
+    setup({ mailMessage: 'Gracias por tu pago.\nHasta el mes que viene.' })
+    await send('cliente@ejemplo.com')
+    assert.match(sent[0].text, /^Hola:\n\nGracias por tu pago\.\nHasta el mes que viene\.\n\nTe enviamos adjunto/)
+    invoice.mailSentAt = new Date(0)
+    await send('otro@ejemplo.com')
+    assert.match(sent[1].text, /Gracias por tu pago/)
+
+    setup()
+    await send('cliente@ejemplo.com')
+    assert.match(sent[0].text, /^Hola:\n\nTe enviamos adjunto/)
+})
+
+test('the browser cannot set the messages or the origin of an invoice', async () => {
+    setup()
+    const invoiceData = { invoiceType: 'B', footerNote: 'a'.repeat(5000), mailMessage: 'texto', origin: 'RECURRING' }
+    assert.equal((await request('POST', '/cuit/invoices', { invoiceData })).status, 200)
+    assert.deepEqual([issued[0].footerNote, issued[0].mailMessage, issued[0].origin], [undefined, undefined, 'MANUAL'])
+})
+
 test('greets an identified customer by name', async () => {
     setup({ destinatary: 'Juana Pérez', destinataryDocumentType: '96', destinataryDocument: '30111222' })
     await send('cliente@ejemplo.com')

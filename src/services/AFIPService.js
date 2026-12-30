@@ -7,6 +7,7 @@ import errors from 'common-errors'
 
 import { fileURLToPath } from 'url';
 import { creditTypes, FINAL_CONSUMER_DOCUMENT_TYPE, IDENTIFICATION_AMOUNT, invoiceTypes } from '../constants/AFIP';
+import { MANUAL } from '../constants/invoiceOrigins';
 import { MERCADOPAGO } from '../constants/salesChannels';
 import { getPaymentKey } from '../utils/paymentKeys';
 import { convertDateToAAAAMMDD, parseStringResponse, toArgentineDay } from '../utils/dates';
@@ -212,7 +213,7 @@ class AFIPService {
         data.date = toArgentineDay(data.date)
         data.startDate = toArgentineDay(data.startDate)
         data.endDate = toArgentineDay(data.endDate)
-        const invoice = await this.saveInvoice({...data, mailSentAt: undefined, saleOrder: undefined, saleKey: undefined, paymentKeys: undefined, ...sale, destinataryVatCondition, cuit: cuitId, issuer: getIssuer(cuit)})
+        const invoice = await this.saveInvoice({...data, mailSentAt: undefined, saleOrder: undefined, saleKey: undefined, paymentKeys: undefined, ...sale, origin: sale.saleOrder?.channel ?? data.origin ?? MANUAL, destinataryVatCondition, cuit: cuitId, issuer: getIssuer(cuit)})
         const parsedData = {
           'CantReg' 		: 1,
           'PtoVta' 		: cuit.salePoint,

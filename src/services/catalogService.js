@@ -2,6 +2,7 @@ import errors from 'common-errors'
 import mongoose from 'mongoose'
 import customerModel from '../models/invoicer/Customer'
 import productModel, { NAME_COLLATION } from '../models/invoicer/Product'
+import recurringInvoiceModel from '../models/invoicer/RecurringInvoice'
 import { DNI_DOCUMENT_TYPE, FINAL_CONSUMER, FINAL_CONSUMER_DOCUMENT_TYPE, vatConditionLabels } from '../constants/AFIP'
 import { isValidEmail } from '../utils/email'
 import { vatRates } from '../utils/invoiceTotals'
@@ -14,7 +15,7 @@ const documentRules = new Map(Object.entries({
     [DNI_DOCUMENT_TYPE]: { pattern: /^\d{7,8}$/, message: 'Ingresá un DNI de 7 u 8 números' },
     [CUIT_DOCUMENT_TYPE]: { pattern: /^\d{11}$/, message: 'Ingresá un CUIT de 11 números' },
 }))
-const ivaOptions = [...Object.values(vatRates).map(String), 'Exento', 'No gravado']
+export const ivaOptions = [...Object.values(vatRates).map(String), 'Exento', 'No gravado']
 
 const parseText = (value) => (typeof value === 'string' ? value.trim() : '')
 
@@ -58,6 +59,11 @@ const catalogs = {
         parse: parseCustomer,
         duplicated: 'Ya tenés un cliente con ese documento',
         notFound: 'El cliente no existe',
+        checkRemoval: async (cuit, customer) => {
+            if (await recurringInvoiceModel.exists({ cuit, customer })) {
+                throw new errors.ValidationError('Este cliente tiene facturas recurrentes. Eliminalas antes de eliminarlo')
+            }
+        },
     },
     products: {
         model: productModel,
@@ -139,8 +145,9 @@ class CatalogService {
     }
 
     static async remove(type, organization, cuitId, _id) {
-        const { model, notFound } = catalogs[type]
+        const { model, notFound, checkRemoval } = catalogs[type]
         await CuitService.one(organization, cuitId)
+        await checkRemoval?.(cuitId, _id)
         const { deletedCount } = await model.deleteOne({ _id, cuit: cuitId })
         if (!deletedCount) throw new errors.NotFoundError(notFound)
     }

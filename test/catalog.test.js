@@ -6,6 +6,7 @@ const { default: cuitModel } = await import('../src/models/invoicer/Cuit')
 const { default: customerModel } = await import('../src/models/invoicer/Customer')
 const { default: productModel } = await import('../src/models/invoicer/Product')
 const { default: invoiceBatchModel } = await import('../src/models/invoicer/InvoiceBatch')
+const { default: recurringInvoiceModel } = await import('../src/models/invoicer/RecurringInvoice')
 const { default: InvoiceController } = await import('../src/controllers/invoicer/invoices')
 const { default: InvoiceDeliveryService } = await import('../src/services/invoiceDeliveryService')
 const { CustomerController, ProductController } = await import('../src/controllers/invoicer/catalog')
@@ -18,6 +19,9 @@ const owners = { c1: 'org', c2: 'org', c3: 'org-other' }
 cuitModel.findOne = ({ organization, _id }) => ({
     select: async () => (owners[_id] === organization ? { _id, toJSON: () => ({}) } : null),
 })
+
+let hasRecurring
+recurringInvoiceModel.exists = async ({ cuit, customer: id }) => (hasRecurring && cuit === 'c1' && id === 'i1' ? {} : null)
 
 let calls
 let duplicated
@@ -59,6 +63,16 @@ const run = async (handler, { id = 'c1', itemId = 'i1', organization = 'org', bo
 test.beforeEach(() => {
     calls = []
     duplicated = false
+    hasRecurring = false
+})
+
+test('a customer with recurring invoices cannot be removed', async () => {
+    hasRecurring = true
+    const rejected = await run(CustomerController.remove)
+    assert.equal(rejected.statusCode, 400)
+    assert.match(rejected.body.message, /tiene facturas recurrentes/)
+    assert.equal(calls.length, 0)
+    assert.equal((await run(ProductController.remove)).statusCode, 204)
 })
 
 for (const [name, controller, valid] of [['customer', CustomerController, customer], ['product', ProductController, product]]) {
