@@ -101,6 +101,29 @@ test('sends an unidentified final consumer as document type 99 and number 0', as
     assert.match(requestXml, /CondicionIVAReceptorId>5</)
 })
 
+test('an unidentified final consumer is only accepted below the amount that ARCA sets', async () => {
+    const issue = (unitValue, overrides) => createService().createAFIPInvoice('cuit', 'org', invoiceData({
+        invoiceType: 'B',
+        destinatary: 'Consumidor Final',
+        destinataryDocumentType: '99',
+        destinataryDocument: '0',
+        destinataryVatCondition: 5,
+        items: [{ description: 'Uno', units: 1, unitValue: unitValue - 100, iva: 21 }, { description: 'Dos', units: 1, unitValue: 100, iva: 'Exento' }],
+        ...overrides,
+    }))
+    await issue(9999999.99)
+    assert.equal(created.length, 1)
+    for (const overrides of [{}, { invoiceType: 'C' }, { destinataryDocumentType: 99 }]) {
+        await assert.rejects(issue(10000000, overrides), /no se puede facturar a Consumidor Final/)
+        assert.equal(created.length, 0)
+        assert.equal(requestXml, undefined)
+    }
+    await issue(10000000, { destinatary: 'Ana Pérez', destinataryDocumentType: '96', destinataryDocument: '30111222' })
+    assert.equal(created.length, 1)
+    await issue(10000000, { invoiceType: 'NOTA_CREDITO_B', asociatedInvoice: 12 })
+    assert.equal(created.length, 1)
+})
+
 test('a credit note references the invoice it credits, not another credit note', async () => {
     for (const [letter, noteType, type] of [['A', 3, 1], ['B', 8, 6], ['C', 13, 11]]) {
         await createService().createAFIPInvoice('cuit', 'org', invoiceData({

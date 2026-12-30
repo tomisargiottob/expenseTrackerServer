@@ -6,7 +6,7 @@ import {dirname, resolve} from 'path'
 import errors from 'common-errors'
 
 import { fileURLToPath } from 'url';
-import { creditTypes, invoiceTypes } from '../constants/AFIP';
+import { creditTypes, FINAL_CONSUMER_DOCUMENT_TYPE, IDENTIFICATION_AMOUNT, invoiceTypes } from '../constants/AFIP';
 import { MERCADOPAGO } from '../constants/salesChannels';
 import { getPaymentKey } from '../utils/paymentKeys';
 import { convertDateToAAAAMMDD, parseStringResponse, toArgentineDay } from '../utils/dates';
@@ -194,6 +194,14 @@ class AFIPService {
           throw new errors.ValidationError('El punto de venta de la factura original no es válido')
         }
         const destinataryVatCondition = resolveVatCondition(data)
+        const {totalAmount, totalIva, vats, notTaxedAmount, excentAmount } = getVatTypes(data.items,cuit)
+        const total = roundDecimals(totalAmount + totalIva + notTaxedAmount + excentAmount)
+        // Una nota de crédito va al mismo destinatario que su factura, que ya se emitió
+        if(!creditTypes.includes(data.invoiceType)
+          && String(data.destinataryDocumentType) === FINAL_CONSUMER_DOCUMENT_TYPE
+          && total >= IDENTIFICATION_AMOUNT) {
+          throw new errors.ValidationError('Desde $10.000.000 no se puede facturar a Consumidor Final sin identificar. Completá el nombre y el documento del cliente')
+        }
         const sale = await getSaleData(data, cuitId, organization)
         const authorization = await this.getCuitToken(cuitId, organization)
         data.number = parseInt(data.number)
@@ -201,8 +209,6 @@ class AFIPService {
         data.startDate = toArgentineDay(data.startDate)
         data.endDate = toArgentineDay(data.endDate)
         const invoice = await this.saveInvoice({...data, mailSentAt: undefined, saleOrder: undefined, saleKey: undefined, paymentKeys: undefined, ...sale, destinataryVatCondition, cuit: cuitId, issuer: getIssuer(cuit)})
-        const {totalAmount, totalIva, vats, notTaxedAmount, excentAmount } = getVatTypes(data.items,cuit)
-        const total = roundDecimals(totalAmount + totalIva + notTaxedAmount + excentAmount)
         const parsedData = {
           'CantReg' 		: 1,
           'PtoVta' 		: cuit.salePoint,
