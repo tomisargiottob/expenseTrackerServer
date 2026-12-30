@@ -23,7 +23,7 @@ class InvoiceController{
 
     static async createInvoice(req, res) {
         try {
-            const {invoiceData, saveToCatalog} = req.body;
+            const {invoiceData, saveToCatalog, customerId} = req.body;
             const {id} = req.params
             const {organization} = res.locals.user
             const mailTo = parseRecipient(invoiceData.mailTo)
@@ -31,7 +31,7 @@ class InvoiceController{
             if(saveToCatalog === true) {
                 // La factura ya se emitió: si falla no se responde con error, para que no la emitan otra vez
                 try {
-                    await CatalogService.saveFromInvoice(id, {...invoiceData, mailTo})
+                    await CatalogService.saveFromInvoice(id, {...invoiceData, mailTo}, customerId)
                 } catch (err) {
                     console.error(`No se pudieron guardar el cliente y los productos: ${err.message}`)
                 }

@@ -6,6 +6,7 @@ const { default: cuitModel } = await import('../src/models/invoicer/Cuit')
 const { default: customerModel } = await import('../src/models/invoicer/Customer')
 const { default: productModel } = await import('../src/models/invoicer/Product')
 const { default: InvoiceController } = await import('../src/controllers/invoicer/invoices')
+const { default: InvoiceDeliveryService } = await import('../src/services/invoiceDeliveryService')
 const { CustomerController, ProductController } = await import('../src/controllers/invoicer/catalog')
 
 const customer = { name: 'Ana', documentType: '96', document: '12345678', vatCondition: 5, email: 'ana@ejemplo.com' }
@@ -122,6 +123,22 @@ test('rejects invalid data without saving', async () => {
     assert.equal(calls.length, 0)
 })
 
+test('only a final consumer can have no document', async () => {
+    for (const change of [{ document: '' }, { document: ' ' }, { document: undefined, documentType: undefined }, { document: '', documentType: '99' }]) {
+        for (const handler of [CustomerController.create, CustomerController.update]) {
+            const res = await run(handler, { body: { ...customer, ...change } })
+            assert.equal(res.statusCode, 200, JSON.stringify(change))
+            assert.deepEqual([res.body.documentType, res.body.document], ['99', ''])
+        }
+    }
+    calls = []
+    for (const documentType of ['96', '80', '99', undefined]) {
+        const res = await run(CustomerController.create, { body: { ...customer, documentType, document: '', vatCondition: 1 } })
+        assert.equal(res.statusCode, 400, documentType)
+    }
+    assert.equal(calls.length, 0)
+})
+
 test('accepts a CUIT with dashes, a customer without email and the VAT names', async () => {
     const res = await run(CustomerController.create, {
         body: { ...customer, documentType: '80', document: '30-12345678-9', vatCondition: 1, email: undefined },
@@ -157,6 +174,44 @@ test('saves the customer and the products of an issued invoice, without changing
     assert.equal(products.length, 1)
     assert.deepEqual(products[0].filter, { cuit: 'c1', name: 'Remera' })
     assert.deepEqual(products[0].update, { $setOnInsert: { unitValue: 24500.5, iva: '21' } })
+})
+
+test('completes the chosen customer before saving the one of the invoice', async () => {
+    const customerId = '64b000000000000000000001'
+    customerModel.updateOne = async (filter, { $set }) => {
+        calls.push(['customers', 'complete', filter, $set])
+        if (duplicated && $set.document) throw duplicateError()
+    }
+    const isMissing = { $in: ['', null] }
+    const documentChange = [{ _id: customerId, cuit: 'c1', document: '' }, { document: '12345678', documentType: '96', vatCondition: 5 }]
+    const withMail = { ...invoiceData, mailTo: 'ana@ejemplo.com' }
+    const { sendByEmail } = InvoiceDeliveryService
+    InvoiceDeliveryService.sendByEmail = async () => {}
+    try {
+        for (const isDuplicated of [false, true]) {
+            calls = []
+            duplicated = isDuplicated
+            await issue({ invoiceData: withMail, saveToCatalog: true, customerId })
+            assert.deepEqual(calls.map(([, action]) => action), ['complete', 'complete', 'bulk', 'bulk'])
+            assert.deepEqual(calls[0].slice(2), documentChange)
+            assert.deepEqual(calls[1].slice(2), [{ _id: customerId, cuit: 'c1', document: '12345678', email: isMissing }, { email: 'ana@ejemplo.com' }])
+        }
+        duplicated = false
+        calls = []
+        // Sigue sin documento: solo se completa el correo
+        await issue({ invoiceData: { ...withMail, destinataryDocumentType: '99', destinataryDocument: '0' }, saveToCatalog: true, customerId })
+        assert.deepEqual(calls[0].slice(2), [{ _id: customerId, cuit: 'c1', document: '', email: isMissing }, { email: 'ana@ejemplo.com' }])
+        assert.deepEqual(calls.map(([type, action]) => [type, action]), [['customers', 'complete'], ['products', 'bulk']])
+
+        calls = []
+        await issue({ invoiceData: withMail, customerId })
+        assert.equal(calls.length, 0)
+        for (const invalidId of [{ $ne: null }, 'x', undefined]) await issue({ invoiceData: withMail, saveToCatalog: true, customerId: invalidId })
+        assert.ok(calls.every(([, action]) => action === 'bulk'))
+    } finally {
+        InvoiceDeliveryService.sendByEmail = sendByEmail
+        delete customerModel.updateOne
+    }
 })
 
 test('does not save an unidentified final consumer', async () => {

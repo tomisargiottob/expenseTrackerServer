@@ -1,7 +1,8 @@
 import errors from 'common-errors'
+import mongoose from 'mongoose'
 import customerModel from '../models/invoicer/Customer'
 import productModel, { NAME_COLLATION } from '../models/invoicer/Product'
-import { DNI_DOCUMENT_TYPE, vatConditionLabels } from '../constants/AFIP'
+import { DNI_DOCUMENT_TYPE, FINAL_CONSUMER, FINAL_CONSUMER_DOCUMENT_TYPE, vatConditionLabels } from '../constants/AFIP'
 import { isValidEmail } from '../utils/email'
 import { vatRates } from '../utils/invoiceTotals'
 import CuitService from './cuitService'
@@ -17,20 +18,28 @@ const ivaOptions = [...Object.values(vatRates).map(String), 'Exento', 'No gravad
 
 const parseText = (value) => (typeof value === 'string' ? value.trim() : '')
 
-// Solo los campos conocidos: el resto de lo que llegue se descarta
-const parseCustomer = ({ name, documentType, document, vatCondition, email } = {}) => {
-    const customerName = parseText(name)
-    if (!customerName) throw new errors.ValidationError('Ingresá el nombre o la razón social')
+// Solo un consumidor final puede no tener documento
+const parseDocument = ({ documentType, document, vatCondition }) => {
+    const isMissing = [undefined, null].includes(document) || (typeof document === 'string' && !document.trim())
+    if (isMissing && vatCondition === FINAL_CONSUMER) return { documentType: FINAL_CONSUMER_DOCUMENT_TYPE, document: '' }
     const rule = documentRules.get(documentType)
     if (!rule) throw new errors.ValidationError('Elegí el tipo de documento')
     const digits = parseText(document).replace(/[.\-\s]/g, '')
     if (!rule.pattern.test(digits)) throw new errors.ValidationError(rule.message)
+    return { documentType, document: digits }
+}
+
+// Solo los campos conocidos: el resto de lo que llegue se descarta
+const parseCustomer = ({ name, documentType, document, vatCondition, email } = {}) => {
+    const customerName = parseText(name)
+    if (!customerName) throw new errors.ValidationError('Ingresá el nombre o la razón social')
+    const customerDocument = parseDocument({ documentType, document, vatCondition })
     if (typeof vatCondition !== 'number' || !vatConditionLabels[vatCondition]) {
         throw new errors.ValidationError('Elegí la condición frente al IVA')
     }
     const customerEmail = parseText(email)
     if (customerEmail && !isValidEmail(customerEmail)) throw new errors.ValidationError('El correo electrónico no es válido')
-    return { name: customerName, documentType, document: digits, vatCondition, email: customerEmail }
+    return { name: customerName, ...customerDocument, vatCondition, email: customerEmail }
 }
 
 const parseProduct = ({ name, unitValue, iva } = {}) => {
@@ -90,6 +99,22 @@ const insertMissing = async (model, operations) => {
     }
 }
 
+// Completa el documento y el correo que le faltaban al cliente elegido en la factura. Lo que ya tenía no cambia
+const completeCustomer = async (cuit, _id, { document = '', documentType, vatCondition } = {}, mailTo) => {
+    if (typeof _id !== 'string' || !mongoose.isValidObjectId(_id)) return
+    if (document) {
+        try {
+            await customerModel.updateOne({ _id, cuit, document: '' }, { $set: { document, documentType, vatCondition } })
+        } catch (err) {
+            // Ya hay otro cliente con ese documento
+            if (err.code !== DUPLICATE_KEY) throw err
+        }
+    }
+    const email = parseText(mailTo)
+    // Con otro documento, la factura es para otra persona
+    if (email) await customerModel.updateOne({ _id, cuit, document, email: { $in: ['', null] } }, { $set: { email } })
+}
+
 class CatalogService {
     static async all(type, organization, cuitId) {
         await CuitService.one(organization, cuitId)
@@ -120,8 +145,8 @@ class CatalogService {
         if (!deletedCount) throw new errors.NotFoundError(notFound)
     }
 
-    // El CUIT ya se comprobó al emitir la factura
-    static async saveFromInvoice(cuitId, invoice) {
+    // El CUIT ya se comprobó al emitir la factura. customerId es el cliente que se eligió de la lista, si se eligió uno
+    static async saveFromInvoice(cuitId, invoice, customerId) {
         const customers = parseOrSkip(parseCustomer, {
             name: invoice.destinatary,
             documentType: String(invoice.destinataryDocumentType),
@@ -132,6 +157,8 @@ class CatalogService {
         const products = invoice.items.flatMap(({ description, unitValue, iva }) =>
             parseOrSkip(parseProduct, { name: description, unitValue: Number(unitValue), iva: String(iva) }))
 
+        // Primero: con el documento ya completo, no se agrega otro cliente
+        await completeCustomer(cuitId, customerId, customers[0], invoice.mailTo)
         await insertMissing(customerModel, customers.map(({ document, ...customer }) => ({
             updateOne: { filter: { cuit: cuitId, document }, update: { $setOnInsert: customer }, upsert: true },
         })))

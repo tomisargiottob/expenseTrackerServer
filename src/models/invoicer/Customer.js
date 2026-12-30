@@ -10,15 +10,15 @@ const customerSchema = new mongoose.Schema({
         type: String,
         required: true,
     },
-    // DNI o CUIT, con los códigos de AFIP. Un consumidor final sin identificar no se guarda
+    // DNI, CUIT o, si es un consumidor final sin documento, sin identificar. Con los códigos de AFIP
     documentType: {
         type: String,
         required: true,
     },
-    // Solo números
+    // Solo números. Vacío si no tiene
     document: {
         type: String,
-        required: true,
+        default: '',
     },
     vatCondition: {
         type: Number,
@@ -27,7 +27,8 @@ const customerSchema = new mongoose.Schema({
     email: String,
 })
 
-customerSchema.index({ cuit: 1, document: 1 }, { unique: true })
+// Puede haber varios clientes sin documento
+customerSchema.index({ cuit: 1, document: 1 }, { unique: true, partialFilterExpression: { document: { $gt: '' } } })
 
 const customerModel = mongoose.model('Customers', customerSchema)
 
