@@ -6,9 +6,9 @@ import AFIPService from '../src/services/AFIPService'
 import InvoiceService from '../src/services/invoiceService'
 
 const INVOICES = [
-    { cuit: 'c1', number: 1234, destinatary: 'Ana Pérez', destinataryDocument: '20111111112', status: 'PENDING', origin: 'MANUAL' },
-    { cuit: 'c1', number: 2, origin: 'mercadopago', destinatary: 'Kiosco (Centro)', status: 'PROCESSED', destinataryDocument: '30-22222222-3' },
-    { cuit: 'c1', number: 3, destinatary: 'Acme S.A.', status: 'PENDING', destinataryDocument: '30123499995' },
+    { cuit: 'c1', number: 1234, destinatary: 'Ana Pérez', destinataryDocument: '20111111112', status: 'PENDING', origin: 'MANUAL', invoiceType: 'A', date: new Date('2026-11-30') },
+    { cuit: 'c1', number: 2, origin: 'mercadopago', destinatary: 'Kiosco (Centro)', status: 'PROCESSED', destinataryDocument: '30-22222222-3', invoiceType: 'NOTA_CREDITO_A', date: new Date('2026-12-01') },
+    { cuit: 'c1', number: 3, destinatary: 'Acme S.A.', status: 'PENDING', destinataryDocument: '30123499995', invoiceType: 'A', date: new Date('2026-12-31T15:00:00Z') },
     { cuit: 'c2', number: 1234, destinatary: 'Ana Pérez', destinataryDocument: '20111111112', status: 'PENDING' },
 ]
 
@@ -16,6 +16,7 @@ const INVOICES = [
 const matches = (invoice, where) => Object.entries(where).every(([key, value]) => {
     if (key === '$or') return value.some((condition) => matches(invoice, condition))
     if (key === '$and') return value.every((condition) => matches(invoice, condition))
+    if (key === 'date') return !(invoice.date < value.$gte) && !(invoice.date >= value.$lt)
     return value instanceof RegExp ? value.test(invoice[key]) : invoice[key] === value
 })
 
@@ -34,8 +35,8 @@ invoiceModel.find = (where) => {
     return query
 }
 
-const search = async (filter, status, origin) => {
-    const { invoices, count } = await InvoiceService.all('c1', undefined, undefined, filter, status, origin)
+const search = async (filter, status, origin, rest) => {
+    const { invoices, count } = await InvoiceService.all('c1', { filter, status, origin, ...rest })
     assert.equal(count, invoices.length)
     assert.ok(invoices.every(({ cuit }) => cuit === 'c1'))
     return invoices.map(({ number }) => number)
@@ -86,6 +87,34 @@ test('the origin narrows the search', async () => {
     }
 })
 
+test('the type narrows the search', async () => {
+    const searchType = (invoiceType, status) => search(undefined, status, undefined, { invoiceType })
+    assert.deepEqual(await searchType('A'), [1234, 3])
+    assert.deepEqual(await searchType('NOTA_CREDITO_A'), [2])
+    assert.deepEqual(await searchType('A', 'PROCESSED'), [])
+    assert.deepEqual(await searchType(''), [1234, 2, 3])
+    for (const invoiceType of ['a', 'X', 'toString', { $ne: null }, ['A']]) {
+        await assert.rejects(searchType(invoiceType), /tipo de factura válido/, JSON.stringify(invoiceType))
+    }
+})
+
+test('the period includes its first and last day', async () => {
+    const searchDates = (dateFrom, dateTo, filter) => search(filter, undefined, undefined, { dateFrom, dateTo })
+    assert.deepEqual(await searchDates('2026-12-01', '2026-12-31'), [2, 3])
+    assert.deepEqual(await searchDates('2026-12-02', '2026-12-30'), [])
+    assert.deepEqual(await searchDates('2026-12-01'), [2, 3])
+    assert.deepEqual(await searchDates(undefined, '2026-11-30'), [1234])
+    assert.deepEqual(await searchDates('2026-12-01', '2026-12-31', 'acme'), [3])
+    assert.deepEqual(await searchDates('', ''), [1234, 2, 3])
+})
+
+test('rejects a date that does not exist', async () => {
+    for (const date of ['2026-02-31', '2026-13-01', '01/12/2026', '2026-12-01T00:00:00Z', 'hoy', { $ne: null }, ['2026-12-01']]) {
+        await assert.rejects(search(undefined, undefined, undefined, { dateFrom: date }), /período válido/, JSON.stringify(date))
+        await assert.rejects(search(undefined, undefined, undefined, { dateTo: date }), /período válido/, JSON.stringify(date))
+    }
+})
+
 test('rejects a status that does not exist', async () => {
     for (const status of ['pending', 'OTHER', { $ne: null }, ['PENDING']]) {
         await assert.rejects(search(undefined, status), /estado de factura válido/, JSON.stringify(status))
@@ -111,7 +140,7 @@ test('verifying an invoice returns what AFIP answered', async () => {
 
 test('the page size is always limited', async () => {
     const getPage = async (skip, limit) => {
-        await InvoiceService.all('c1', skip, limit)
+        await InvoiceService.all('c1', { skip, limit })
         return page
     }
     assert.deepEqual(await getPage(), { skip: 0, limit: 10 })

@@ -96,12 +96,12 @@ class InvoiceController{
     static async getInvoices(req, res) {
         try {
             const {id} = req.params
-            const {skip, limit, filter, status, origin} = req.query
+            const {skip, limit, filter, status, origin, invoiceType, dateFrom, dateTo} = req.query
             const cuit = await CuitService.one(res.locals.user.organization, id)
             if(!cuit){
                throw new errors.NotFoundError('Cuit no registrado en la organizacion')
             }
-            const {invoices, count} = await InvoiceService.all(cuit._id, skip, limit, filter, status, origin)
+            const {invoices, count} = await InvoiceService.all(cuit._id, {skip, limit, filter, status, origin, invoiceType, dateFrom, dateTo})
             res.status(200).json({invoices: await CreditNoteService.withCredits(cuit, invoices), count})
         } catch (err) {
             console.log(err)
