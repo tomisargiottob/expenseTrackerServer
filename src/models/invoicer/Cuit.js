@@ -26,6 +26,15 @@ const cuitSchema = new mongoose.Schema({
     },
     // Solo para monotributistas, y opcional. Ver monotributoCategories en constants/AFIP.js
     monotributoCategory: String,
+    // Porcentajes del tope de la categoría en los que se avisa. Sin ninguno, no se avisa. Ver services/monotributoAlertService.js
+    monotributoAlerts: {
+        type: [Number],
+        default: [80, 100],
+    },
+    // El mayor de esos porcentajes que ya se avisó
+    monotributoAlerted: Number,
+    // WhatsApp del cliente, para escribirle desde la visión global. Opcional. Ver utils/phone.js
+    phone: String,
     salePoint: {
         type: String,
         required: true,       

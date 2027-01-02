@@ -168,6 +168,15 @@ test('without a design, or with an empty one, there are no empty fields and gros
     }
 })
 
+test('the note of the invoice is added below the one of the CUIT', () => {
+    const invoiceDesign = { footerNote: 'Alias: LA.TIENDA' }
+    const both = textOf(getInvoiceDefinition(invoice({ footerNote: 'Abono de enero 😀\nGracias' }), { ...data, invoiceDesign }))
+    assert.ok(both.indexOf('Alias: LA.TIENDA') > 0)
+    assert.ok(both.indexOf('Abono de enero\\nGracias') > both.indexOf('Alias: LA.TIENDA'))
+    const plain = textOf(getInvoiceDefinition(invoice(), data))
+    for (const footerNote of ['', null, undefined]) assert.equal(textOf(getInvoiceDefinition(invoice({ footerNote }), data)), plain)
+})
+
 test('every page has the Facturama line', async () => {
     assert.equal(getInvoiceDefinition(invoice(), data).footer.text, 'Factura hecha con Facturama.com.ar')
     assert.equal(getInvoiceDefinition(invoice({ invoiceType: 'NOTA_CREDITO_B' }), data).footer.text, 'Nota de crédito hecha con Facturama.com.ar')

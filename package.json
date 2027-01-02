@@ -11,6 +11,7 @@
   "scripts": {
     "server": "nodemon --experimental-specifier-resolution=node src/server.js",
     "dev": "concurrently \"npm run server\" \"npm run client\"",
+    "facturama": "call \"%ProgramFiles%\\Git\\bin\\bash.exe\" scripts/facturama.sh",
     "test": "node --experimental-specifier-resolution=node --test test",
     "check-delegation": "node --experimental-specifier-resolution=node scripts/checkDelegation.js",
     "approve-delegation": "node --experimental-specifier-resolution=node scripts/approveDelegation.js",

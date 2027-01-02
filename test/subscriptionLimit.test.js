@@ -2,13 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 process.env.MERCADOPAGO_ACCESS_TOKEN = 'TEST-token'
-process.env.PRICING_BASIC = '7000'
 const { default: mercadopago } = await import('../src/services/paymentService/mercadopago')
 const { default: PaymentService } = await import('../src/services/paymentService/paymentService')
 const { default: PaymentController } = await import('../src/controllers/payments')
 const { default: requireSubscription } = await import('../src/middlewares/subscriptionMiddleware')
 const { default: cuitModel } = await import('../src/models/invoicer/Cuit')
 const { default: organizationModel } = await import('../src/models/Organization')
+const { pricing } = await import('../src/constants/pricing')
+const { getQuote } = await import('../src/utils/pricing')
 
 const service = new PaymentService()
 const controller = new PaymentController()
@@ -78,7 +79,7 @@ test('no sube el límite hasta que se autoriza el pago', async () => {
     setup()
     await service.createSubscription(50, user)
     assert.equal(organization.maxCuits, 5)
-    const data = { maxCuits: 5, paymentRequired: true, hasSubscription: false, payerEmail: 'ana@ejemplo.com', cuitPrice: 7000 }
+    const data = { maxCuits: 5, paymentRequired: true, hasSubscription: false, payerEmail: 'ana@ejemplo.com', pricing }
     assert.deepEqual(await service.getSuscriptionData('org'), data)
     assert.equal(organization.maxCuits, 5)
 
@@ -114,22 +115,48 @@ test('habilita el límite pagado durante la prueba gratis', async () => {
     assert.deepEqual([after.maxCuits, after.paymentRequired, after.hasSubscription], [10, false, true])
 })
 
-test('cobra el mismo precio por cuit para cualquier cantidad', async () => {
-    for (const amount of [1, 4, 5, 9, 10, 50]) {
-        for (const [overrides, status] of [[{}, null], [{ suscriptionId: 'sub' }, 'authorized']]) {
+test('cobra según el plan y habilita todos los cuit que incluye, al suscribirse y al cambiar la cantidad', async () => {
+    for (const [amount, price, cuits] of [
+        [1, 7000, 1],
+        [2, 14000, 2],
+        [4, 28000, 4],
+        [5, 29999, 5],
+        [10, 34999, 10],
+        [24, 48999, 24],
+        [25, 50000, 30],
+        [30, 50000, 30],
+        [31, 51000, 31],
+        [40, 60000, 40],
+        [49, 69000, 49],
+        [50, 69999, 50],
+        [60, 79999, 60],
+        [500, 519999, 500],
+    ]) {
+        for (const [overrides, status, limit] of [[{}, null, 'pendingMaxCuits'], [{ suscriptionId: 'sub' }, 'authorized', 'maxCuits']]) {
             setup(overrides, status)
             await service.createSubscription(amount, user)
-            assert.equal(calls.at(-1)[1].auto_recurring.transaction_amount, amount * 7000)
+            const [, { auto_recurring, reason }] = calls.at(-1)
+            assert.equal(auto_recurring.transaction_amount, price, `${amount} CUIT`)
+            assert.equal(reason, `Suscripción de ${cuits} CUIT`)
+            assert.equal(organization[limit], cuits)
         }
     }
 })
 
+test('sumar un cuit nunca baja el precio ni la cantidad habilitada', () => {
+    for (let amount = 2; amount <= pricing.maxCuits; amount += 1) {
+        const [previous, current] = [getQuote(amount - 1), getQuote(amount)]
+        assert.ok(current.price >= previous.price, `${amount} CUIT`)
+        assert.ok(current.cuits >= Math.max(previous.cuits, amount), `${amount} CUIT`)
+    }
+})
+
 test('rechaza una cantidad inválida sin llamar a Mercado Pago', async () => {
-    for (const cuitAmount of [undefined, null, 0, -1, 1.5, 100, 'abc', '5', [5]]) {
+    for (const cuitAmount of [undefined, null, 0, -1, 1.5, 501, 'abc', '5', [5]]) {
         setup({ suscriptionId: 'sub' }, 'authorized')
         const { status, data } = await subscribe({ cuitAmount })
         assert.equal(status, 400)
-        assert.match(data.message, /entre 1 y 99/)
+        assert.match(data.message, /entre 1 y 500/)
         assert.equal(calls.length, 0)
         assert.equal(organization.maxCuits, 5)
     }

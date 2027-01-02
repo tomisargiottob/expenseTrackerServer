@@ -247,6 +247,11 @@ test('creating a CUIT: delegated without a certificate, and never approved by th
     assert.equal((await add({ certificate: 'c', privateKey: 'k', delegated: true })).statusCode, 200)
     assert.equal(created[1].delegated, false)
 
+    assert.equal(created[1].phone, undefined)
+    assert.equal((await add({ phone: '+54 9 351 1234567' })).statusCode, 200)
+    assert.equal(created.pop().phone, '3511234567')
+    assert.equal((await add({ phone: '123' })).statusCode, 400)
+
     assert.equal((await add({ certificate: 'c' })).statusCode, 400)
     assert.equal((await add({ cuit: '20-1-2' })).statusCode, 400)
     delete process.env.ARCA_PRIVATE_KEY

@@ -5,11 +5,13 @@ import { MERCADOLIBRE, MERCADOPAGO, TIENDANUBE } from '../../constants/salesChan
 import salesAccountModel from '../../models/invoicer/SalesAccount'
 import invoiceModel from '../../models/invoicer/Invoice'
 import AFIPService from '../AFIPService'
+import CreditNoteService from '../creditNoteService'
 import CuitService from '../cuitService'
 import { tiendanubeChannel } from '../tiendanube/tiendanubeService'
 import { mercadolibreChannel } from '../mercadolibre/mercadolibreService'
 import { mercadopagoChannel } from '../mercadopago/mercadopagoService'
 import { mapWithLimit } from '../../utils/concurrency'
+import { withCuitLock } from '../../utils/keyedLock'
 import { toArgentineDay } from '../../utils/dates'
 import { getPaymentKey } from '../../utils/paymentKeys'
 import { ChannelError } from './channelRequest'
@@ -64,6 +66,10 @@ const getSaleStatus = (invoice, cuitId) => {
 const isOnlyPayments = ({ channel }) => Boolean(getChannel(channel).onlyPayments)
 
 class SalesService {
+    static getChannelName(channelId) {
+        return getChannel(channelId).name
+    }
+
     static async getIntegrations(cuitId, organization) {
         await CuitService.one(organization, cuitId)
         const accounts = await salesAccountModel.find({ cuit: cuitId })
@@ -195,9 +201,13 @@ class SalesService {
             return this.addInvoices(visible, account, cuitId, organization)
         }))
 
+        const allSales = visibleSales.flat()
+        const invoices = await CreditNoteService.withCredits(cuit, allSales.map(({ invoice }) => invoice).filter(Boolean))
+        const invoicesById = new Map(invoices.map((invoice) => [String(invoice._id), invoice]))
+
         return {
             accounts: accounts.map(({ channel, accountId, name }) => ({ channel, accountId, name })),
-            sales: visibleSales.flat().sort((prev, next) => new Date(next.createdAt) - new Date(prev.createdAt)),
+            sales: allSales.map((sale) => (sale.invoice ? { ...sale, invoice: invoicesById.get(String(sale.invoice._id)) } : sale)).sort((prev, next) => new Date(next.createdAt) - new Date(prev.createdAt)),
             errors: accountErrors,
         }
     }
@@ -281,7 +291,8 @@ class SalesService {
         return { drafts }
     }
 
-    static async invoiceSale(cuitId, organization, { channel: channelId, accountId, orderId }) {
+    // Vuelve a leer la venta: pudo cambiar desde que se mostró
+    static async getSaleInvoiceData(cuitId, organization, { channel: channelId, accountId, orderId }) {
         const channel = getConfiguredChannel(channelId)
         const cuit = await CuitService.one(organization, cuitId)
         const account = await salesAccountModel
@@ -294,16 +305,21 @@ class SalesService {
         const { invoiceData, missing } = sale
         if (missing.length) throw new errors.ValidationError(`${missing.join('. ')}. Facturala por separado para completarla`)
 
-        const number = await afipService.getNextInvoiceNumber(cuitId, organization, invoiceData.invoiceType)
-        await afipService.createAFIPInvoice(cuitId, organization, {
+        return {
             ...invoiceData,
-            number,
-            date: new Date(),
-            status: 'PENDING',
-            version: 'v2',
             saleOrder: {
                 channel: channelId, accountId: account.accountId, orderId: sale.orderId, number: sale.number, paymentIds: sale.paymentIds,
             },
+        }
+    }
+
+    static async invoiceSale(cuitId, organization, sale) {
+        const invoiceData = await this.getSaleInvoiceData(cuitId, organization, sale)
+        await withCuitLock(cuitId, async () => {
+            const number = await afipService.getNextInvoiceNumber(cuitId, organization, invoiceData.invoiceType)
+            await afipService.createAFIPInvoice(cuitId, organization, {
+                ...invoiceData, number, date: new Date(), status: 'PENDING', version: 'v2',
+            })
         })
     }
 }

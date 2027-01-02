@@ -76,7 +76,7 @@ node --input-type=module -e '
   import { readFileSync } from "fs"
   const env = dotenv.parse(readFileSync(".env"))
   const missing = (names) => names.filter((name) => !env[name])
-  const required = missing(["DB_USERNAME", "DB_PASSWORD", "DB_NAME", "JWT_SECRET_KEY", "PRICING_BASIC",
+  const required = missing(["DB_USERNAME", "DB_PASSWORD", "DB_NAME", "JWT_SECRET_KEY",
     "MERCADOPAGO_ACCESS_TOKEN", "AFIP_ENVIRONMENT", "ARCA_CERTIFICATE", "ARCA_PRIVATE_KEY"])
   const optional = missing(["TIENDANUBE_APP_ID", "TIENDANUBE_APP_SECRET", "TIENDANUBE_USER_AGENT", "TIENDANUBE_WEBHOOK_URL",
     "MERCADOLIBRE_APP_ID", "MERCADOLIBRE_APP_SECRET", "MERCADOLIBRE_REDIRECT_URI",

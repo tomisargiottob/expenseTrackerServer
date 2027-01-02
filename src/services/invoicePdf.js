@@ -235,8 +235,9 @@ const getFooter = (invoice, qrText) => {
     }
 }
 
-const getFooterNote = ({ footerNote = '' }) => {
-    const lines = footerNote.split('\n').map(toPrintable)
+// La del CUIT y la de la factura
+const getFooterNote = ({ footerNote }) => {
+    const lines = (footerNote || '').split('\n').map(toPrintable)
     return lines.some(Boolean) ? [{ text: lines.join('\n'), fontSize: 8, lineHeight: 1.2, margin: [0, 10, 0, 0] }] : []
 }
 
@@ -267,7 +268,7 @@ export const getInvoiceDefinition = (invoice, cuit, copies = ORIGINAL) => {
                 getRecipient(invoice, cuit),
                 getItems(invoice),
                 // Los totales, el CAE, el QR y la nota no se separan entre dos hojas
-                { unbreakable: true, stack: [box(getTotals(invoice, cuit)), getFooter(invoice, qrText), ...getFooterNote(design)] },
+                { unbreakable: true, stack: [box(getTotals(invoice, cuit)), getFooter(invoice, qrText), ...getFooterNote(design), ...getFooterNote(invoice)] },
             ],
             ...(index > 0 && { pageBreak: 'before' }),
         })),

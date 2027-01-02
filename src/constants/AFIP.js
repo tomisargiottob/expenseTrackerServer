@@ -37,8 +37,27 @@ export const vatConditionLabels = {
     16: 'Monotributo Trabajador Independiente Promovido',
 }
 
-// Los topes de cada categoría están en el frontend (class/Profile/types/MonotributoCategories.ts)
-export const monotributoCategories = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K']
+// Ingresos brutos máximos de los últimos 12 meses, en pesos, vigentes desde el 1/8/2026.
+// ARCA los actualiza en febrero y en agosto: https://www.afip.gob.ar/monotributo/categorias.asp
+// Se repiten en el frontend (class/Profile/types/MonotributoCategories.ts). Si cambian, cambiar los dos
+export const monotributoLimits = {
+    A: 12009410.45,
+    B: 17595182.74,
+    C: 24670494.31,
+    D: 30628651.43,
+    E: 36028231.33,
+    F: 45151659.41,
+    G: 53995798.87,
+    H: 81924660.37,
+    I: 91699761.90,
+    J: 105012519.20,
+    K: 126610838.75,
+}
+
+export const monotributoCategories = Object.keys(monotributoLimits)
+
+// Quien la supera no tiene a qué categoría pasar: queda fuera del Monotributo
+export const LAST_MONOTRIBUTO_CATEGORY = 'K'
 
 export const DNI_DOCUMENT_TYPE = '96'
 // Consumidor final sin identificar

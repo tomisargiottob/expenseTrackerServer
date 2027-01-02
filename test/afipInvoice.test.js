@@ -56,6 +56,8 @@ process.env.AFIP_SERVICE_TESTING = `http://127.0.0.1:${server.address().port}/`
 cuitModel.findOne = async () => ({ _id: 'cuit', cuit: '20-11111111-2', salePoint: '00002', vat: 21 })
 invoiceModel.create = async (data) => { created.push(data); return { ...data, _id: 'invoice' } }
 invoiceModel.updateOne = async (_, data) => { updates.push(data) }
+// La factura original no está en Facturama. Los controles con ella están en creditNotes.test.js
+invoiceModel.find = async () => []
 BalanceService.create = async () => {}
 
 // Deja todo en cero y arma un servicio que recibe la respuesta indicada.
@@ -99,6 +101,48 @@ test('sends an unidentified final consumer as document type 99 and number 0', as
     assert.match(requestXml, /DocTipo>99</)
     assert.match(requestXml, /DocNro>0</)
     assert.match(requestXml, /CondicionIVAReceptorId>5</)
+})
+
+test('an unidentified final consumer is only accepted below the amount that ARCA sets', async () => {
+    const issue = (unitValue, overrides) => createService().createAFIPInvoice('cuit', 'org', invoiceData({
+        invoiceType: 'B',
+        destinatary: 'Consumidor Final',
+        destinataryDocumentType: '99',
+        destinataryDocument: '0',
+        destinataryVatCondition: 5,
+        items: [{ description: 'Uno', units: 1, unitValue: unitValue - 100, iva: 21 }, { description: 'Dos', units: 1, unitValue: 100, iva: 'Exento' }],
+        ...overrides,
+    }))
+    await issue(9999999.99)
+    assert.equal(created.length, 1)
+    for (const overrides of [{}, { invoiceType: 'C' }, { destinataryDocumentType: 99 }]) {
+        await assert.rejects(issue(10000000, overrides), /no se puede facturar a Consumidor Final/)
+        assert.equal(created.length, 0)
+        assert.equal(requestXml, undefined)
+    }
+    await issue(10000000, { destinatary: 'Ana Pérez', destinataryDocumentType: '96', destinataryDocument: '30111222' })
+    assert.equal(created.length, 1)
+    await issue(10000000, { invoiceType: 'NOTA_CREDITO_B', asociatedInvoice: 12 })
+    assert.equal(created.length, 1)
+})
+
+test('the origin is the channel of the sale, or the one indicated by who issues it', async () => {
+    const { findOne } = salesAccountModel
+    salesAccountModel.findOne = async () => ({})
+    const saleOrder = { channel: 'mercadolibre', accountId: '1', orderId: '5', number: 5 }
+    try {
+        for (const [overrides, expected] of [
+            [{}, 'MANUAL'],
+            [{ origin: 'SPREADSHEET' }, 'SPREADSHEET'],
+            [{ origin: 'MANUAL', saleOrder }, 'mercadolibre'],
+            [{ origin: 'MANUAL', saleOrder, invoiceType: 'NOTA_CREDITO_C', asociatedInvoice: 12 }, 'MANUAL'],
+        ]) {
+            await createService().createAFIPInvoice('cuit', 'org', invoiceData(overrides))
+            assert.equal(created[0].origin, expected, JSON.stringify(overrides))
+        }
+    } finally {
+        salesAccountModel.findOne = findOne
+    }
 })
 
 test('a credit note references the invoice it credits, not another credit note', async () => {
@@ -280,6 +324,34 @@ test('a discount lowers the total and the VAT', async () => {
     assert.match(requestXml, /ImpTotal>140\.09</)
     const [net, vat] = ['ImpNeto', 'ImpIVA'].map((tag) => Number(requestXml.match(new RegExp(`${tag}>([\\d.]+)<`))[1]))
     assert.equal(Math.round((net + vat) * 100), 14009)
+})
+
+test('exempt and untaxed items count as billed, both when issuing and when verifying', async () => {
+    const items = [
+        { description: 'Uno', units: 1, unitValue: 121, iva: 21 },
+        { description: 'Dos', units: 2, unitValue: 25, iva: 'Exento' },
+        { description: 'Tres', units: 1, unitValue: 30, iva: 'No gravado' },
+    ]
+    const balances = []
+    const { create } = BalanceService
+    const { updateOne } = invoiceModel
+    BalanceService.create = async ({ amount }) => { balances.push(amount) }
+    try {
+        await createService().createAFIPInvoice('cuit', 'org', invoiceData({ invoiceType: 'B', destinataryVatCondition: 5, items }))
+        assert.match(requestXml, /ImpTotal>201</)
+        await createService().createAFIPInvoice('cuit', 'org', invoiceData({
+            invoiceType: 'NOTA_CREDITO_B', destinataryVatCondition: 5, items, asociatedInvoice: 7,
+        }))
+
+        invoiceModel.findOne = async () => pending({ items })
+        const service = createService(issued({ total: 201 }))
+        invoiceModel.updateOne = async () => ({ modifiedCount: 1 })
+        assert.equal(await service.verifyInvoice('cuit', 'org', 'invoice'), 'PROCESSED')
+        assert.deepEqual(balances, [201, -201, 201])
+    } finally {
+        BalanceService.create = create
+        invoiceModel.updateOne = updateOne
+    }
 })
 
 test('verifying a pending invoice asks AFIP whether it was issued', async () => {

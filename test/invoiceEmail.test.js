@@ -19,6 +19,7 @@ nodemailer.createTransport = () => ({
 const { default: AFIPService } = await import('../src/services/AFIPService')
 const { default: cuitModel } = await import('../src/models/invoicer/Cuit')
 const { default: invoiceModel } = await import('../src/models/invoicer/Invoice')
+const { default: invoiceBatchModel } = await import('../src/models/invoicer/InvoiceBatch')
 const { default: InvoiceController } = await import('../src/controllers/invoicer/invoices')
 const { default: InvoiceDeliveryService } = await import('../src/services/invoiceDeliveryService')
 
@@ -45,6 +46,7 @@ const cuit = {
 cuitModel.findOne = ({ organization, _id }) => ({
     select: async () => (organization === 'org' && _id === 'cuit' ? { ...cuit, toJSON: () => cuit } : null),
 })
+invoiceBatchModel.exists = async () => null
 invoiceModel.findOne = async ({ _id, cuit: cuitId }) =>
     (_id === invoice._id && cuitId === invoice.cuit ? { toJSON: () => ({ ...invoice }) } : null)
 // Lo mismo que hace Mongo con el filtro de sendByEmail: solo encuentra la factura si no se envió recién
@@ -121,6 +123,26 @@ test('sends the PDF from Facturama and saves who received it', async () => {
     assert.match(mail.text, /Factura B N° 00002-00000007\nFecha: 05\/01\/2026\nTotal: \$ 121,00/)
     assert.equal(mail.attachments[0].filename, 'Factura B 00002-00000007 Emisor S.A.pdf')
     assert.equal(mail.attachments[0].content.subarray(0, 5).toString(), '%PDF-')
+})
+
+test('the message of the invoice goes in the body, also when it is sent again', async () => {
+    setup({ mailMessage: 'Gracias por tu pago.\nHasta el mes que viene.' })
+    await send('cliente@ejemplo.com')
+    assert.match(sent[0].text, /^Hola:\n\nGracias por tu pago\.\nHasta el mes que viene\.\n\nTe enviamos adjunto/)
+    invoice.mailSentAt = new Date(0)
+    await send('otro@ejemplo.com')
+    assert.match(sent[1].text, /Gracias por tu pago/)
+
+    setup()
+    await send('cliente@ejemplo.com')
+    assert.match(sent[0].text, /^Hola:\n\nTe enviamos adjunto/)
+})
+
+test('the browser cannot set the messages or the origin of an invoice', async () => {
+    setup()
+    const invoiceData = { invoiceType: 'B', footerNote: 'a'.repeat(5000), mailMessage: 'texto', origin: 'RECURRING' }
+    assert.equal((await request('POST', '/cuit/invoices', { invoiceData })).status, 200)
+    assert.deepEqual([issued[0].footerNote, issued[0].mailMessage, issued[0].origin], [undefined, undefined, 'MANUAL'])
 })
 
 test('greets an identified customer by name', async () => {

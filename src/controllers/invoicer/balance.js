@@ -1,6 +1,7 @@
 import BalanceService from '../../services/balanceService.js';
 import errors from 'common-errors'
 import CuitService from '../../services/cuitService';
+import MonotributoAlertService from '../../services/monotributoAlertService';
 
 class BalanceController {
     static async batchBalanceCreate(req, res) {
@@ -12,6 +13,8 @@ class BalanceController {
                 throw errors.NotFoundError('Cuit no registrado en la organización')
             }
             await BalanceService.batchCreation(balances, id)
+            // Sin await: el correo no demora la respuesta
+            MonotributoAlertService.check(existentCuit)
             return res.status(200).json({message: 'Facturación importada correctamente'})
         } catch (err) {
             if(err instanceof errors.NotFoundError) {

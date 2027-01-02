@@ -6,7 +6,8 @@ import {dirname, resolve} from 'path'
 import errors from 'common-errors'
 
 import { fileURLToPath } from 'url';
-import { creditTypes, invoiceTypes } from '../constants/AFIP';
+import { creditTypes, FINAL_CONSUMER_DOCUMENT_TYPE, IDENTIFICATION_AMOUNT, invoiceTypes } from '../constants/AFIP';
+import { MANUAL } from '../constants/invoiceOrigins';
 import { MERCADOPAGO } from '../constants/salesChannels';
 import { getPaymentKey } from '../utils/paymentKeys';
 import { convertDateToAAAAMMDD, parseStringResponse, toArgentineDay } from '../utils/dates';
@@ -17,6 +18,8 @@ import cuitModel from '../models/invoicer/Cuit';
 import invoiceModel from '../models/invoicer/Invoice';
 import salesAccountModel from '../models/invoicer/SalesAccount';
 import BalanceService from './balanceService';
+import CreditNoteService from './creditNoteService';
+import MonotributoAlertService from './monotributoAlertService';
 import { getDelegatedTicket } from './delegatedTicket';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -37,7 +40,9 @@ function getAFIPErrors(response) {
 // Error 602 de AFIP: el comprobante consultado no existe
 const NOT_FOUND_CODE = 602
 // Antes de este tiempo AFIP todavía puede estar procesando la factura
-const VERIFICATION_DELAY = 2 * 60 * 1000
+export const VERIFICATION_DELAY = 2 * 60 * 1000
+// Sin un límite, un pedido que AFIP no contesta queda esperando para siempre
+const REQUEST_OPTIONS = {timeout: 60 * 1000}
 
 const getAuth = (authorization, cuit) => ({
   Token: authorization.token,
@@ -153,7 +158,7 @@ class AFIPService {
 
       const loginArguments = { in0: signedTRA };
       
-      const [ loginCmsResult ] = await soapClient.loginCmsAsync(loginArguments)
+      const [ loginCmsResult ] = await soapClient.loginCmsAsync(loginArguments, REQUEST_OPTIONS)
 
       const response = await xmlParser.parseStringPromise(loginCmsResult.loginCmsReturn); 
       const parsedResponse = {
@@ -193,14 +198,22 @@ class AFIPService {
           throw new errors.ValidationError('El punto de venta de la factura original no es válido')
         }
         const destinataryVatCondition = resolveVatCondition(data)
+        const {totalAmount, totalIva, vats, notTaxedAmount, excentAmount } = getVatTypes(data.items,cuit)
+        const total = roundDecimals(totalAmount + totalIva + notTaxedAmount + excentAmount)
+        // Una nota de crédito va al mismo destinatario que su factura, que ya se emitió
+        if(!creditTypes.includes(data.invoiceType)
+          && String(data.destinataryDocumentType) === FINAL_CONSUMER_DOCUMENT_TYPE
+          && total >= IDENTIFICATION_AMOUNT) {
+          throw new errors.ValidationError('Desde $10.000.000 no se puede facturar a Consumidor Final sin identificar. Completá el nombre y el documento del cliente')
+        }
+        if(creditTypes.includes(data.invoiceType)) await CreditNoteService.checkAvailable(cuit, data, total)
         const sale = await getSaleData(data, cuitId, organization)
         const authorization = await this.getCuitToken(cuitId, organization)
         data.number = parseInt(data.number)
         data.date = toArgentineDay(data.date)
         data.startDate = toArgentineDay(data.startDate)
         data.endDate = toArgentineDay(data.endDate)
-        const invoice = await this.saveInvoice({...data, mailSentAt: undefined, saleOrder: undefined, saleKey: undefined, paymentKeys: undefined, ...sale, destinataryVatCondition, cuit: cuitId, issuer: getIssuer(cuit)})
-        const {totalAmount, totalIva, vats, notTaxedAmount, excentAmount } = getVatTypes(data.items,cuit)
+        const invoice = await this.saveInvoice({...data, mailSentAt: undefined, saleOrder: undefined, saleKey: undefined, paymentKeys: undefined, ...sale, origin: sale.saleOrder?.channel ?? data.origin ?? MANUAL, destinataryVatCondition, cuit: cuitId, issuer: getIssuer(cuit)})
         const parsedData = {
           'CantReg' 		: 1,
           'PtoVta' 		: cuit.salePoint,
@@ -211,7 +224,7 @@ class AFIPService {
           'CbteDesde' 	: data.number, // Numero de comprobante o numero del primer comprobante en caso de ser mas de uno
           'CbteHasta' 	: data.number, // Numero de comprobante o numero del ultimo comprobante en caso de ser mas de uno
           'CbteFch' 		: convertDateToAAAAMMDD(data.date), // (Opcional) Fecha del comprobante (yyyymmdd) o fecha actual si es nulo
-          'ImpTotal' 		: roundDecimals(totalAmount + totalIva + notTaxedAmount + excentAmount), // Importe total del comprobante
+          'ImpTotal' 		: total, // Importe total del comprobante
           'ImpTotConc' 	: notTaxedAmount, //importe no gravado
           'ImpNeto' 		: data.invoiceType === 'C' || data.invoiceType === 'NOTA_CREDITO_C' ? totalAmount + totalIva : totalAmount, // Importe neto gravado
           'ImpOpEx' 		: excentAmount, // importe exento
@@ -272,7 +285,7 @@ class AFIPService {
         
         await this.connectClient()
     
-        let [ result ] = await this.soapClient['FECAESolicitarAsync']({...req, Auth: {Sign: authorization.sign, Token: authorization.token, Cuit: cuit.cuit.replaceAll('-','')}});
+        let [ result ] = await this.soapClient['FECAESolicitarAsync']({...req, Auth: {Sign: authorization.sign, Token: authorization.token, Cuit: cuit.cuit.replaceAll('-','')}}, REQUEST_OPTIONS);
 
         const response = result.FECAESolicitarResult
         // Si falla la autenticación o la validación general, AFIP responde solo con Errors, sin FeCabResp
@@ -284,7 +297,11 @@ class AFIPService {
           throw new Error(errorReason)
         }
         await invoiceModel.updateOne({_id: invoice._id},{status: 'PROCESSED', cae: result.FECAESolicitarResult?.FeDetResp?.FECAEDetResponse[0]?.CAE, caeExpirationDate: result.FECAESolicitarResult?.FeDetResp?.FECAEDetResponse[0]?.CAEFchVto})
-        await BalanceService.create({date: data.date, amount: creditTypes.includes(data.invoiceType) ? -(totalAmount + totalIva) : (totalAmount + totalIva), cuit: cuitId })
+        // Lo exento y lo no gravado también es facturación
+        const amount = creditTypes.includes(data.invoiceType) ? -total : total
+        await BalanceService.create({date: data.date, amount, cuit: cuitId })
+        // Sin await: el correo no demora la respuesta
+        MonotributoAlertService.check(cuit, amount)
         return [invoice, cuit];
       } catch (err) {
         console.error(err.message)
@@ -323,7 +340,7 @@ class AFIPService {
       const [ result ] = await this.soapClient['FECompConsultarAsync']({
         Auth: getAuth(authorization, cuit),
         FeCompConsReq: {CbteTipo: invoiceTypes[invoice.invoiceType], CbteNro: invoice.number, PtoVta: invoice.issuer?.salePoint || cuit.salePoint},
-      });
+      }, REQUEST_OPTIONS);
       const response = result.FECompConsultarResult
       const found = response?.ResultGet
       const notFound = [].concat(response?.Errors?.Err || []).some((err) => Number(err.Code) === NOT_FOUND_CODE)
@@ -343,8 +360,9 @@ class AFIPService {
       const { modifiedCount } = await invoiceModel.updateOne({_id: invoice._id, status: 'PENDING'}, update)
       // Si otra verificación se adelantó, el balance ya está registrado
       if(modifiedCount && isSameInvoice) {
-        const amount = totalAmount + totalIva
-        await BalanceService.create({date: invoice.date, amount: creditTypes.includes(invoice.invoiceType) ? -amount : amount, cuit: cuitId})
+        const amount = creditTypes.includes(invoice.invoiceType) ? -total : total
+        await BalanceService.create({date: invoice.date, amount, cuit: cuitId})
+        MonotributoAlertService.check(cuit, amount)
       }
       return update.status
     }
@@ -382,7 +400,7 @@ class AFIPService {
       };
       await this.connectClient()
 
-      let [ result ] = await this.soapClient['FECompUltimoAutorizadoAsync']({...req, Auth: {Sign: authorization.sign, Token: authorization.token, Cuit: cuit.cuit.replaceAll('-','')}});
+      let [ result ] = await this.soapClient['FECompUltimoAutorizadoAsync']({...req, Auth: {Sign: authorization.sign, Token: authorization.token, Cuit: cuit.cuit.replaceAll('-','')}}, REQUEST_OPTIONS);
       const response = result.FECompUltimoAutorizadoResult
       const afipErrors = getAFIPErrors(response)
       if(afipErrors) {

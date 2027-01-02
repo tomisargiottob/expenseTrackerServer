@@ -78,6 +78,16 @@ test('a monotributista can change or clear the category', async () => {
     assert.equal((await update({ ...valid, monotributoCategory: null })).body.monotributoCategory, null)
 })
 
+test('the phone is saved without separators or prefixes, and can be cleared', async () => {
+    for (const phone of ['351 123-4567', '+54 9 351 123 4567', '5493511234567', '0351 1234567', '(351) 1234567']) {
+        assert.equal((await update({ ...valid, phone })).body.phone, '3511234567', phone)
+    }
+    for (const phone of [null, '', ' ']) assert.equal((await update({ ...valid, phone })).body.phone, null)
+    // Si no llega, queda el que tenía
+    await update(valid)
+    assert.equal('phone' in calls[1][2].$set, false)
+})
+
 test('a responsable inscripto loses the Monotributo category', async () => {
     for (const change of [{}, { monotributoCategory: 'K' }]) {
         const res = await update({ ...valid, ...change, registerType: 'RESPONSABLE_INSCRIPTO' })
@@ -92,6 +102,7 @@ test('rejects invalid data without changing anything', async () => {
         { registerType: 'OTRO' }, { salePoint: '3' }, { salePoint: '000003' }, { salePoint: ['00003'] }, { salePoint: 3 },
         { initAct: '' }, { initAct: 'ayer' }, { initAct: null }, { vat: 20 }, { vat: '21' }, { vat: undefined },
         { monotributoCategory: 'L' }, { monotributoCategory: '' }, { monotributoCategory: { $ne: null } },
+        { phone: '1234567' }, { phone: '351 15 1234567' }, { phone: '15 1234 5678' }, { phone: 'abc' }, { phone: 3511234567 }, { phone: { $ne: null } },
     ]) {
         const res = await update({ ...valid, ...change })
         assert.equal(res.statusCode, 400, JSON.stringify(change))
